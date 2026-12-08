@@ -1,0 +1,13 @@
+name: aio_cdh_dart
+description: >-
+  Talks to diesel air heaters over Bluetooth Low Energy: one model and one
+  driver per protocol family. Pure Dart, no Bluetooth plugin of its own.
+version: 0.0.1
+publish_to: 'none'
+
+environment:
+  sdk: ^3.13.7
+
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.25.0

@@ -1,0 +1,10 @@
+.dart_tool/
+.pub-cache/
+.pub/
+build/
+coverage/
+doc/api/
+pubspec.lock
+.idea/
+*.iml
+.DS_Store
