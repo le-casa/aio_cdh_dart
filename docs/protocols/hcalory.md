@@ -12,14 +12,15 @@ Upstream source referred to below:
 
 ### Fan only has its own 1 to 10 level
 
-Hardware, project owner's heater, 2026-12-08, seen on the heater's own
-controls. Turning the fan on presents a 1 to 10 level setting even when
-the heating mode is set to temperature. So the fan-only level is separate
-from the heating mode and from the heating level.
+Hardware, project owner's heater, 2026-12-08. Turning the fan on presents
+a 1 to 10 level setting even when the heating mode is set to temperature,
+so the fan-only level is separate from the heating mode and from the
+heating level. First seen on the heater's own controls, then over
+Bluetooth the same day (see "Fan-only capture" below): in fan only the
+level is reported in byte 22 of the status frame.
 
-Not yet seen over Bluetooth: which command sets it and which status byte
-reports it. Upstream expects state nibble `C` and mode `3` in fan only,
-and marks its ventilation command "unverified".
+Not yet known: which command sets it. Upstream marks its ventilation
+command "unverified".
 
 ### Read-only capture, 2026-12-08
 
@@ -87,9 +88,9 @@ frames captured:
 | --- | --- | --- | --- | --- |
 | State | 20 | `85` | high nibble 8 heating, low nibble 5 running | Layout sure; not compared with the display |
 | Mode | 21 | `02` | level mode | Fairly sure |
-| Level or target | 22 | `01` | level 1 | To be confirmed against the display |
+| Level or target | 22 | `01` | level 1 | Fairly sure; byte 22 was later seen tracking the fan level |
 | Auto start/stop | 23 | `02` | disabled | Upstream only |
-| Supply voltage | 24-25 | `01 04` | 260, big-endian. 26.0 V if tenths of a volt | Scale not confirmed: 26.0 V only makes sense on a 24 V system |
+| Supply voltage | 24-25 | `01 04` | 260, big-endian: 26.0 V | Confirmed by the owner: a 24 V system |
 | Body temperature | 26 sign, 27-28 | `00 08 fc` | 230.0 °C | Plausible for a running burner |
 | Cabin temperature | 29 sign, 30-31 | `00 00 d2` | 21.0 °C | Sure |
 | Unit flag | 37 | `00` | Celsius | Only one value seen |
@@ -98,6 +99,54 @@ frames captured:
 | Unknown | 14-15, 32-33, 34, 36, 38 | `01 f4`, `00 7c`, `50`, `01`, `01` | 500, 124, 80, 1, 1; constant | Not decoded |
 
 Only bytes 27-28 changed across the six frames (230.0 to 232.0 °C).
+
+### Fan-only capture, 2026-12-08
+
+Same heater, about 25 minutes later, running in fan only. The link was
+held for 126.7 s and 126 status frames were logged while the owner
+stepped the fan level on the heater's controller. Frames written: the PIN
+frame once, and the query below every 5 s. Nothing else.
+
+**Holding the link.** The query is data point `0A0A` with the local time
+as payload (hour, minute, second, ISO weekday 1-7, then `00`), built as
+upstream does (lines 2507-2549), sent every 5 s (upstream's interval for
+Hcalory):
+
+```
+00 02 00 01 00 01 00 0a 0a 00 00 05 10 37 1d 02 00 75
+```
+
+That is 16:55:29 on a Tuesday. The heater sends no reply frame to it, but
+the link stays up, and status keeps arriving about once a second, with an
+extra frame within 0.2 s of a value changing. Whether the heater's clock
+is actually set by it was not observable.
+
+First frame of the capture:
+
+```
+00 01 00 01 00 01 00 23 03 00 00 1e ff ff 01 f4 00 00 00 00 c1 03 05 02
+01 04 00 03 5c 00 02 b2 00 7c 50 00 01 01 01 00 00 00 c6
+```
+
+| Field | Bytes | Seen | Reading | How sure |
+| --- | --- | --- | --- | --- |
+| State | 20 | `c1` throughout | high nibble C = fan only | Sure |
+| Mode | 21 | `03` throughout | 3 while in fan only | Sure for this heater |
+| Fan level | 22 | `05`, then `06` to `0a` one step at a time, then down to `02` | the fan level, 1 to 10 | Sure: it followed presses on the controller |
+| Supply voltage | 24-25 | `01 04` and `00 fa` | 26.0 V and 25.0 V | Scale confirmed: tenths of a volt, the owner's system is 24 V |
+| Body temperature | 27-28 | 860 falling to 750 | cooling after the earlier heating; see the unit note | Fairly sure |
+| Cabin temperature | 30-31 | 690, 680, 700 | see the unit note | Fairly sure |
+| Unit flag | 37 | `01` (it was `00` in the first capture) | Fahrenheit | See the unit note |
+
+Every other byte was constant, including the unknowns at 14-15, 32-33,
+34, 36 and 38.
+
+**Unit note.** Byte 37 was `00` in the first capture, when the cabin read
+21.0, and `01` in this one, when it read 69.0. 69.0 °F is 20.6 °C, so the
+readings fit "byte 37 = 1 means the temperatures in the frame are in
+Fahrenheit". That would also make the body temperature 86.0 falling to
+75.0 °F. Still to confirm with the owner that the controller was switched
+to Fahrenheit between the two captures.
 
 **Disagreements found**
 
@@ -108,15 +157,12 @@ Only bytes 27-28 changed across the six frames (230.0 to 232.0 °C).
 
 ## Open questions
 
-- **Holding the link.** Upstream's status query is data point `0A0A`,
-  and its payload carries the time of day and weekday, which the heater
-  uses to set its clock (upstream lines 2413-2418, 2507-2549). It is
-  what the maker's app sends, but it is not a pure read, so it has not
-  been sent yet.
-- **Voltage scale.** Needs the supply voltage read from the controller's
-  display, or a meter, at the same moment as a capture.
-- **Fan-only level.** Capture status in fan only at several levels. Byte
-  22 is the first place to look, then the unknown bytes.
+- **Fan level command.** The status byte is known; the command that
+  sets the fan level is not. The plan is to record the maker's app with
+  Android's Bluetooth HCI snoop log while it changes the level.
+- **Units.** Confirm what byte 37 does to the temperatures in the frame
+  (see the unit note above).
+- **Clock.** Whether the `0A0A` query really sets the heater's clock.
 - **Other states.** Off, temperature mode, cooling down and a fault have
   not been captured.
 - **Commands.** `0E04` (button), `0607` (level) and `0706` (target and
