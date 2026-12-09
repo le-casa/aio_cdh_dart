@@ -7,7 +7,7 @@ on:
 
 jobs:
   check:
-    name: Format and analyze
+    name: Format, analyze and test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,4 +17,4 @@ jobs:
       - run: dart pub get
       - run: dart format --output=none --set-exit-if-changed .
       - run: dart analyze
-      # Add `dart test` here with the first test; it fails while there is no test/ folder.
+      - run: dart test
