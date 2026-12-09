@@ -134,19 +134,20 @@ First frame of the capture:
 | Mode | 21 | `03` throughout | 3 while in fan only | Sure for this heater |
 | Fan level | 22 | `05`, then `06` to `0a` one step at a time, then down to `02` | the fan level, 1 to 10 | Sure: it followed presses on the controller |
 | Supply voltage | 24-25 | `01 04` and `00 fa` | 26.0 V and 25.0 V | Scale confirmed: tenths of a volt, the owner's system is 24 V |
-| Body temperature | 27-28 | 860 falling to 750 | cooling after the earlier heating; see the unit note | Fairly sure |
-| Cabin temperature | 30-31 | 690, 680, 700 | see the unit note | Fairly sure |
-| Unit flag | 37 | `01` (it was `00` in the first capture) | Fahrenheit | See the unit note |
+| Body temperature | 27-28 | 860 falling to 750 | 86.0 falling to 75.0 °F, cooling after the earlier heating | Sure |
+| Cabin temperature | 30-31 | 690, 680, 700 | 69.0, 68.0, 70.0 °F | Sure |
+| Unit flag | 37 | `01` (it was `00` in the first capture) | Fahrenheit | Sure: confirmed by the owner |
 
 Every other byte was constant, including the unknowns at 14-15, 32-33,
 34, 36 and 38.
 
-**Unit note.** Byte 37 was `00` in the first capture, when the cabin read
-21.0, and `01` in this one, when it read 69.0. 69.0 °F is 20.6 °C, so the
-readings fit "byte 37 = 1 means the temperatures in the frame are in
-Fahrenheit". That would also make the body temperature 86.0 falling to
-75.0 °F. Still to confirm with the owner that the controller was switched
-to Fahrenheit between the two captures.
+**Unit flag.** Byte 37 was `00` in the first capture, when the cabin read
+21.0, and `01` in this one, when it read 69.0 (20.6 °C). The owner
+confirmed switching the controller to Fahrenheit between the two
+captures. So byte 37 = 1 means Fahrenheit, and the temperatures in the
+frame are then in Fahrenheit too: the body temperature here was 86.0
+falling to 75.0 °F. A driver has to convert them, since the library works
+in Celsius.
 
 **Disagreements found**
 
@@ -157,11 +158,12 @@ to Fahrenheit between the two captures.
 
 ## Open questions
 
+Commands are to be learned by recording the maker's app with Android's
+Bluetooth HCI snoop log while it is used, not by decompiling the app, so
+that this library's sources stay captures and other people's open code.
+
 - **Fan level command.** The status byte is known; the command that
-  sets the fan level is not. The plan is to record the maker's app with
-  Android's Bluetooth HCI snoop log while it changes the level.
-- **Units.** Confirm what byte 37 does to the temperatures in the frame
-  (see the unit note above).
+  sets the fan level is not.
 - **Clock.** Whether the `0A0A` query really sets the heater's clock.
 - **Other states.** Off, temperature mode, cooling down and a fault have
   not been captured.
