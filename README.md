@@ -46,8 +46,8 @@ it uses, and the library does the rest:
 - **Fake heaters:** a simulated heater per family, for tests and for the
   demo heater an app store reviewer needs.
 
-Layout. `src/detect/`, `src/drivers/` and `test/vectors/` are planned and
-do not exist yet:
+Layout. `src/detect/` and `src/drivers/` are planned and do not exist
+yet:
 
 ```
 lib/

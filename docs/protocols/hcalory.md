@@ -1,180 +1,599 @@
 # Hcalory
 
-What is known about Hcalory's own Bluetooth module, and how well. See
-`README.md` in this folder for what "hardware", "source" and "lead" mean.
+A reference for Hcalory's own Bluetooth module (service `0xBD39`), written
+from captures of one heater: the project owner's 24 V unit. See `README.md`
+in this folder for what "hardware", "capture", "source" and "lead" mean.
+Every fact below says how it was checked and when.
 
-Upstream source referred to below:
-[Spettacolo83/homeassistant-diesel-heater](https://github.com/Spettacolo83/homeassistant-diesel-heater)
-(MIT), commit `abd04f7e`, file
-`diesel_heater_ble/src/diesel_heater_ble/protocol.py`.
+## Where the facts come from
 
-## Checked on hardware
+| Tag | What it is |
+| --- | --- |
+| **direct** | Captures taken from a computer talking to the heater, 2026-12-08, 16:21 to 16:57. A scan, then two connections with nothing written, one with only the PIN, one with the PIN and a clock message every 5 s. |
+| **snoop** | The phone's Bluetooth snoop log while the maker's app was connected and used: one connection from 2026-12-08 18:40 to 2026-12-09 10:31. 51,442 frames, 32,271 of them status frames. Every frame passes the checksum rule below. |
+| **app log** | The maker's app's own log, 2026-12-08 18:13 to 20:27. It prints each frame it receives and how it decodes it, so it gives the app's name and value for each field. |
+| **[1]** | [Spettacolo83/homeassistant-diesel-heater](https://github.com/Spettacolo83/homeassistant-diesel-heater) (MIT), commit `abd04f7e`, `diesel_heater_ble/src/diesel_heater_ble/protocol.py` and `const.py`. |
+| **[2]** | [JC-Conner/hcalory-ble](https://github.com/JC-Conner/hcalory-ble) (MIT), commit `7e045400`, `README.md` and `custom_components/hcalory_ble/hcalory_client/heater.py`. Same protocol; it calls the model HBH1S / HBH-3. |
 
-### Fan only has its own 1 to 10 level
+The raw logs are not in this repository. The example frames quoted here
+are real, and are kept with their decoded values in
+`test/vectors/hcalory/`. Times are the phone's or the computer's local
+time. Hex is shown with `|` between the header, the data point header, the
+content and the checksum.
 
-Hardware, project owner's heater, 2026-12-08. Turning the fan on presents
-a 1 to 10 level setting even when the heating mode is set to temperature,
-so the fan-only level is separate from the heating mode and from the
-heating level. First seen on the heater's own controls, then over
-Bluetooth the same day (see "Fan-only capture" below): in fan only the
-level is reported in byte 22 of the status frame.
+## Connecting
 
-Not yet known: which command sets it. Upstream marks its ventilation
-command "unverified".
+### Advertisement
 
-### Read-only capture, 2026-12-08
-
-One heater, from a Mac with `bleak`. The only bytes written were one PIN
-frame. The heater was heating in level mode at level 1 the whole time.
-
-**Advertisement**
+Capture, direct, 2026-12-08 (348 advertisements).
 
 - Service `0xBD39`, connectable, about 46 ms between advertisements.
-- Local name `Heater` followed by four digits, present in most
-  advertisements (331 of 348).
+- Local name `Heater` followed by four digits, present in 331 of 348.
 - Manufacturer data: company `0x0110`, 14 bytes, starting
-  `02 02 00 03 06 bd bd 02`; the last six bytes look like the module's
-  address. Upstream's rule classes this advertisement as its `MVP2_2`
-  variant.
+  `02 02 00 03 06 bd bd 02`. The last six bytes are the module's address,
+  low byte first (snoop, 2026-12-08: they match the address in the
+  connection event). [1] classes a payload starting `02 02` as its
+  `MVP2_2` variant.
 
-**GATT**
+### GATT
 
-- One visible service, `0xBD39`. MTU 247.
+Capture, direct and snoop, 2026-12-08. Both saw the same layout.
+
+- One visible service, `0xBD39`. The heater offers an MTU of 247.
 - `0xBDF7`: write, write without response.
 - `0xBDF8`: notify, read, write, write without response. Reading it
   returns 20 zero bytes.
+- Commands are accepted on either characteristic. The direct captures
+  wrote to `0xBDF7`. The maker's app wrote every one of its 19,130 frames
+  to `0xBDF8`, the characteristic it also takes notifications from, as a
+  write without response.
+- Replies and status always arrive as notifications on `0xBDF8`.
 
-**Link behaviour**
+### Authenticating
 
-- Nothing is sent before the PIN. An unauthenticated link is dropped by
-  the heater after about 3.5 s (seen twice).
-- After a correct PIN the heater pushes a status frame about once a
-  second (0.93 to 1.02 s apart), but drops the link about 6 s later if
-  nothing else is written (seen once). Holding a link open therefore
-  needs a periodic write; see "Open questions".
+Capture, direct and snoop, 2026-12-08.
 
-**Frames**
+- Nothing is sent by the heater before the PIN. An unauthenticated link
+  was dropped by the heater after about 3.5 s (direct, seen twice).
+- The PIN is one frame, data point `0C`: `01` then the four digits. This
+  heater takes `0000`. Only `0000` has been sent here; [1] sends one byte
+  per digit.
+
+  ```
+  00 02 00 01 00 01 00 0a | 0c 00 00 05 | 01 00 00 00 00 | 12
+  ```
+
+- The reply came 125 to 150 ms later: the same content with `01` added.
+  [1] reads that last byte as 1 = accepted.
+
+  ```
+  00 03 00 01 00 01 00 0b | 0c 00 00 06 | 01 00 00 00 00 01 | 14
+  ```
+
+- Status frames start by themselves 0.3 to 0.5 s after the reply.
+
+### Holding the link
+
+- With the PIN and nothing else written, the heater dropped the link
+  about 6 s after the PIN (direct, 2026-12-08, seen once). Six status
+  frames arrived first.
+- With a clock message (data point `0A`) every 5 s, the link was held for
+  126.7 s until the capture ended (direct, 2026-12-08).
+- The maker's app sends the clock message every 3 s (19,002 of them,
+  3.04 s apart at the median) and held one connection for 15 h 51 min
+  (snoop, 2026-12-08 to 12-09).
+
+### What the maker's app sends on connecting
+
+Capture, snoop, 2026-12-08 18:40:11 to 18:40:18. Times are seconds after
+it enabled notifications.
+
+| At | Sent | Came back |
+| --- | --- | --- |
+| 0.0 | enable notifications on `0xBDF8` | |
+| 1.4 | PIN (`0C`) | reply 0.13 s later, then pushed status |
+| 2.3 | unit query (`0B`) | reply |
+| 2.6 | button `00` | a status frame of kind 3 |
+| 2.9, 3.2 | unit query again, twice | reply each time |
+| 4.2 | button `00` again | a status frame of kind 3 |
+| 4.5 | first clock message (`0A`), then one every 3 s | nothing |
+| 5.4, 5.7 | timer list read (`05`), twice | the list each time |
+
+## Frame layout
+
+Capture, snoop: all 51,442 frames fit this. Field names in the second
+column are the ones the maker's app prints in its log (app log,
+2026-12-08).
+
+| Byte | App's name | Meaning |
+| --- | --- | --- |
+| 0 | `versionHexStr` | Always `00`. |
+| 1 | `cmdTypeHexStr` | Kind: `01` pushed status, `02` command, `03` reply. |
+| 2 | `messgID` | Always `00`. |
+| 3 | `totalFrame` | Always `01`. |
+| 4 | `frameSeq` | Always `00`. |
+| 5 | `encryHexStr` | `01` on every frame except the timer commands the app sends, which have `00`. The content is readable either way. |
+| 6-7 | `payloadLength` | Number of bytes after the header, big-endian. |
+| 8 | `dpIDHexStr` | Data point id: which command or report this is. |
+| 9 | `dpTypeHexStr` | Always `00`. |
+| 10-11 | `dpLength` | Number of content bytes, big-endian. |
+| 12.. | `dpContentHexStr` | Content. |
+| last | `dpChecksum` | Low byte of the sum of bytes 8 up to the byte before it. |
+
+Example, set the target to 27 °C (snoop, 2026-12-08 18:51:21):
 
 ```
-00 0k 00 01 00 01 00 <dp hi> <dp lo> 00 00 <len> <payload...> <sum>
+00 02 00 01 00 01 00 07 | 06 00 00 02 | 1b 00 | 23
 ```
 
-`k` is 2 for a command, 3 for a reply, 1 for a pushed status. The data
-point is at bytes 7-8, the payload length at byte 11, and the last byte
-is the sum of bytes 8 up to the one before it, modulo 256.
+`00 07` is seven bytes after the header; `06` is the data point; `00 02`
+is two content bytes; `06 + 02 + 1b = 23`.
 
-PIN `0000`, written to `0xBDF7` without response (bytes confirmed against
-upstream lines 2551-2601):
+Two things a reader has to handle:
+
+- **One notification can carry two frames.** Three notifications in the
+  night did, for example a 43-byte status frame followed at once by an
+  18-byte timer reply (snoop, 2026-12-08 18:40:17). Split on the length in
+  bytes 6-7.
+- **A reply to a command can be a status frame.** It is then the usual
+  43-byte status frame with kind `03` instead of `01`.
+
+## Status frame (data point `03`)
+
+43 bytes. Pushed without being asked, and also sent as the reply to
+button `00` and to a set-temperature command.
+
+Example: heating in temperature mode, target 25 °C (snoop, 2026-12-08
+18:48:13).
 
 ```
-00 02 00 01 00 01 00 0a 0c 00 00 05 01 00 00 00 00 12
+00 01 00 01 00 01 00 23 | 03 00 00 1e |
+ff ff 01 f4 00 00 00 00 85 01 19 01 00 fa 00 01 7c 00 00 be
+00 25 e4 00 01 00 00 00 00 00 | f3
 ```
 
-Reply 150 ms later; byte 17 is `01` for accepted:
-
-```
-00 03 00 01 00 01 00 0b 0c 00 00 06 01 00 00 00 00 01 14
-```
-
-Pushed status, data point `2303`, 43 bytes, checksum valid on all six
-frames captured:
-
-```
-00 01 00 01 00 01 00 23 03 00 00 1e ff ff 01 f4 00 00 00 00 85 02 01 02
-01 04 00 08 fc 00 00 d2 00 7c 50 00 01 00 01 00 00 00 47
-```
-
-| Field | Bytes | Seen | Reading | How sure |
+| Byte | Field | In the example | App's name | How it was checked |
 | --- | --- | --- | --- | --- |
-| State | 20 | `85` | high nibble 8 heating, low nibble 5 running | Layout sure; not compared with the display |
-| Mode | 21 | `02` | level mode | Fairly sure |
-| Level or target | 22 | `01` | level 1 | Fairly sure; byte 22 was later seen tracking the fan level |
-| Auto start/stop | 23 | `02` | disabled | Upstream only |
-| Supply voltage | 24-25 | `01 04` | 260, big-endian: 26.0 V | Confirmed by the owner: a 24 V system |
-| Body temperature | 26 sign, 27-28 | `00 08 fc` | 230.0 °C | Plausible for a running burner |
-| Cabin temperature | 29 sign, 30-31 | `00 00 d2` | 21.0 °C | Sure |
-| Unit flag | 37 | `00` | Celsius | Only one value seen |
-| CO reading | 12-13 | `ff ff` | probably "no sensor" | Guess |
-| Altitude mode | 18 | `00` | off | Guess |
-| Unknown | 14-15, 32-33, 34, 36, 38 | `01 f4`, `00 7c`, `50`, `01`, `01` | 500, 124, 80, 1, 1; constant | Not decoded |
+| 12-13 | CO reading, ppm | `ff ff` | `currentCoPpm` | App log. `ff ff` in every frame; [1] treats that value as no reading. |
+| 14-15 | CO shut-down limit, ppm | `01 f4` = 500 | `shutdownCoPpm` | App log. Never changed. |
+| 16 | A "highland gear" | `00` | `highlandGear` | App log for the name. `00` in every frame; meaning unknown. |
+| 17-19 | Unknown | `00 00 00` | | `00` in every frame. |
+| 20 | State bits | `85` | `deviceStateHex` | See "State byte". |
+| 21 | Mode | `01` | `deviceState` | See "Mode and byte 22". |
+| 22 | Target or level | `19` = 25 | `tempOrGear` | See "Mode and byte 22". |
+| 23 | Auto start-stop | `01` = on | `isAutomaticStartStop` | App log: `01` true, `02` false. Snoop: button `05` flipped it. |
+| 24-25 | Supply voltage ×10 | `00 fa` = 25.0 V | `voltage` | App log. Seen: 24.0, 25.0, 26.0. The owner's system is 24 V. |
+| 26 | Sign of body temperature | `00` | | `00` in every frame. [1] reads `01` as negative. |
+| 27-28 | Body temperature ×10 | `01 7c` = 38.0 | `shellTemp` | App log. 22.0 to 240.0 °C seen. In the unit of byte 37. |
+| 29 | Sign of cabin temperature | `00` | | `00` in every frame. [1] reads `01` as negative. |
+| 30-31 | Cabin temperature ×10 | `00 be` = 19.0 | `ambientTemp` | App log. 18.0 to 38.0 °C seen. In the unit of byte 37. |
+| 32 | Sign of altitude | `00` | | `00` in every frame. Taken to be a sign byte by its place. |
+| 33-34 | Altitude ×10 | `25 e4` = 970.0 m | `altitude` | App log. 940.0 to 970.0 m through the night; 3149.6 or 3182.4 in feet. In the unit of byte 38. |
+| 35 | A "scene id" | `00` | `sceneId` | App log for the name. `00` in every frame. |
+| 36 | Plateau mode | `01` = on | `isHighlandMode` | App log: `01` true, `00` false. Snoop: button `09` flipped it. |
+| 37 | Temperature unit | `00` = °C | `temperatureUnit` | App log: `00` Celsius, `01` Fahrenheit. Hardware, 2026-12-08: the owner confirmed the controller was in Fahrenheit when it read `01`. |
+| 38 | Height unit | `00` = m | `heightUnit` | App log: `00` metre, `01` foot. |
+| 39 | Sign of altitude offset | `00` | | `01` = negative, see below. |
+| 40-41 | Altitude offset | `00 00` | `altitudeOffsetHeight` | Whole units, not tenths: the app log reads `00 01 2c` as 300.0 with the unit in feet and `01 03 84` as −900.0 in metres. |
+| 42 | Checksum | `f3` | | |
 
-Only bytes 27-28 changed across the six frames (230.0 to 232.0 °C).
+Every temperature seen ended in a whole degree (last digit 0), and so did
+every voltage, so the ×10 scale rests on the app log's own decoding.
 
-### Fan-only capture, 2026-12-08
+The app's log also prints `errorCode`, `cleanOutModeIsRunning` and
+`isTurnOnCoWarning`. No fault happened and the last two never changed, so
+which bytes they come from is not known.
 
-Same heater, about 25 minutes later, running in fan only. The link was
-held for 126.7 s and 126 status frames were logged while the owner
-stepped the fan level on the heater's controller. Frames written: the PIN
-frame once, and the query below every 5 s. Nothing else.
+### State byte (20)
 
-**Holding the link.** The query is data point `0A0A` with the local time
-as payload (hour, minute, second, ISO weekday 1-7, then `00`), built as
-upstream does (lines 2507-2549), sent every 5 s (upstream's interval for
-Hcalory):
+Bits, from the app log's decoding of each value (2026-12-08): bit 0 fan
+(`fanIsRunning`), bit 1 glow plug (`ignitionPlugIsRunning`), bit 2 fuel
+pump (`oilPumpIsRunning`). The high two bits give the phase: bit 7 set
+alone is heating, bit 6 set alone is shutting down, both set is fan only.
+
+| Value | Phase | Running | When seen |
+| --- | --- | --- | --- |
+| `00` | off | nothing | off, and standby after an auto stop |
+| `80` | heating, starting | nothing | first 2 s of a start |
+| `81` | heating, starting | fan | next 8 s |
+| `83` | heating, starting | fan, glow plug | next 70 s |
+| `87` | heating, starting | fan, glow plug, pump | next 46 s |
+| `85` | heating | fan, pump | steady burn, held for 13 h 13 min |
+| `44` | shutting down | pump | first second of a stop |
+| `45` | shutting down | pump, fan | next 7 to 9 s |
+| `43` | shutting down | glow plug, fan | next 51 to 52 s |
+| `41` | shutting down | fan | until the body reads 50.0 °C |
+| `c1` | fan only | fan | fan only (direct, 2026-12-08) |
+
+The app's log calls `80` to `87` "starting" (`heatingIsStarting`) except
+`85`, and every `4x` value "stopping" (`heatingIsStopping`). Example,
+start-up step `83` (snoop, 2026-12-08 18:46:16):
 
 ```
-00 02 00 01 00 01 00 0a 0a 00 00 05 10 37 1d 02 00 75
+00 01 00 01 00 01 00 23 | 03 00 00 1e |
+ff ff 01 f4 00 00 00 00 83 01 16 01 01 04 00 01 7c 00 00 b4
+00 25 e4 00 01 00 00 00 00 00 | ef
 ```
 
-That is 16:55:29 on a Tuesday. The heater sends no reply frame to it, but
-the link stays up, and status keeps arriving about once a second, with an
-extra frame within 0.2 s of a value changing. Whether the heater's clock
-is actually set by it was not observable.
+### Mode and byte 22
 
-First frame of the capture:
+| Byte 21 | Mode | Byte 22 | How it was checked |
+| --- | --- | --- | --- |
+| `00` | standby | `00` after the off button; the last target after an auto stop | Snoop, 2026-12-08 and 12-09. App log name `STANDBY`. |
+| `01` | temperature | target, in the unit of byte 37 | Snoop: followed every set-temperature command. App log name `HEATING_TEMPERATURE_AUTOMATIC`. |
+| `02` | gear (level) | level 1 to 10 | Snoop: followed every set-level command. App log name `HEATING_MANUAL_SHIFT_GEAR`. |
+| `03` | fan only | fan level 1 to 10 | Direct, 2026-12-08: followed presses on the heater's controller, 5 up to 10 and down to 2. |
+
+Targets seen: 0 to 40 in Celsius and 32 to 104 in Fahrenheit, which are
+the same range (snoop and app log, 2026-12-08). [1] uses the same limits.
+
+Example, gear mode at level 10 (snoop, 2026-12-08 19:02:11):
 
 ```
-00 01 00 01 00 01 00 23 03 00 00 1e ff ff 01 f4 00 00 00 00 c1 03 05 02
-01 04 00 03 5c 00 02 b2 00 7c 50 00 01 01 01 00 00 00 c6
+00 01 00 01 00 01 00 23 | 03 00 00 1e |
+ff ff 01 f4 00 00 00 00 85 02 0a 02 01 04 00 09 38 00 00 d2
+00 7b 08 00 01 00 01 00 00 00 | 44
 ```
 
-| Field | Bytes | Seen | Reading | How sure |
-| --- | --- | --- | --- | --- |
-| State | 20 | `c1` throughout | high nibble C = fan only | Sure |
-| Mode | 21 | `03` throughout | 3 while in fan only | Sure for this heater |
-| Fan level | 22 | `05`, then `06` to `0a` one step at a time, then down to `02` | the fan level, 1 to 10 | Sure: it followed presses on the controller |
-| Supply voltage | 24-25 | `01 04` and `00 fa` | 26.0 V and 25.0 V | Scale confirmed: tenths of a volt, the owner's system is 24 V |
-| Body temperature | 27-28 | 860 falling to 750 | 86.0 falling to 75.0 °F, cooling after the earlier heating | Sure |
-| Cabin temperature | 30-31 | 690, 680, 700 | 69.0, 68.0, 70.0 °F | Sure |
-| Unit flag | 37 | `01` (it was `00` in the first capture) | Fahrenheit | Sure: confirmed by the owner |
+Example, fan only at level 5, Fahrenheit (direct, 2026-12-08 16:55:29):
 
-Every other byte was constant, including the unknowns at 14-15, 32-33,
-34, 36 and 38.
+```
+00 01 00 01 00 01 00 23 | 03 00 00 1e |
+ff ff 01 f4 00 00 00 00 c1 03 05 02 01 04 00 03 5c 00 02 b2
+00 7c 50 00 01 01 01 00 00 00 | c6
+```
 
-**Unit flag.** Byte 37 was `00` in the first capture, when the cabin read
-21.0, and `01` in this one, when it read 69.0 (20.6 °C). The owner
-confirmed switching the controller to Fahrenheit between the two
-captures. So byte 37 = 1 means Fahrenheit, and the temperatures in the
-frame are then in Fahrenheit too: the body temperature here was 86.0
-falling to 75.0 °F. A driver has to convert them, since the library works
-in Celsius.
+**No byte reports the burn level in temperature mode.** While heating in
+temperature mode the only bytes that changed all night were 22 to 25, 27
+to 28, 30 to 31, 33 to 34 and 36 to 41, all accounted for above (snoop,
+22,902 frames).
 
-**Disagreements found**
+### Units
 
-- Upstream's docstring (line 2151) calls the voltage little-endian; its
-  code and the data are big-endian.
-- Le'Casa's earlier notes had the frame template one byte short and said
-  the module usually advertises no name. Both are wrong for this heater.
+Hardware and capture, 2026-12-08. When byte 37 is `01`, the target and
+both temperatures in the frame are in Fahrenheit; when byte 38 is `01`,
+the altitude is in feet. Switching unit converts the target on the
+heater: 40 °C became 104 °F, 74 °F became 23 °C. A driver has to convert,
+since the library works in Celsius. Example, Fahrenheit (snoop,
+2026-12-08 18:51:35): target `68` = 104, body `11 26` = 439.0 °F, cabin
+`02 94` = 66.0 °F.
+
+```
+00 01 00 01 00 01 00 23 | 03 00 00 1e |
+ff ff 01 f4 00 00 00 00 85 01 68 01 00 fa 00 11 26 00 02 94
+00 25 80 00 01 01 00 00 00 00 | 71
+```
+
+### How often it is pushed
+
+Capture, snoop and app log (about 33,500 intervals) and direct. The rate
+follows the mode, not whether the burner is lit:
+
+| Mode (byte 21) | Interval |
+| --- | --- |
+| `00` standby, including shut-down | 1.0 s |
+| `01` temperature, including start-up | 2.0 s |
+| `02` gear | 1.0 s |
+| `03` fan only | about 1.0 s |
+
+In temperature mode a frame was sometimes missed (797 gaps of 4 s among
+23,009). In fan only an extra frame came within 0.2 s of a level change.
+
+## Commands
+
+All are kind `02`. "No reply" means no frame of kind `03` came back; the
+effect shows in a pushed status frame 0.3 to 2.5 s later. One real
+example of each is in `test/vectors/hcalory/command_frames.json`.
+
+| Data point | Purpose | Content | Reply |
+| --- | --- | --- | --- |
+| `04` | Button | eight `00` bytes, then a button code | only to button `00` |
+| `05` | Timers | time, weekday, operation, then the list | the list |
+| `06` | Target temperature | value, unit (`00` °C, `01` °F) | a status frame |
+| `07` | Level | one byte, 1 to 10 | none |
+| `09` | Altitude offset | sign, two-byte value, unit (`00` m, `01` ft) | none |
+| `0A` | Clock | hour, minute, second, weekday, `00` | none |
+| `0B` | Temperature unit query | `02`, then `00` or `01` | `02`, then the heater's unit |
+| `0C` | PIN | `01`, then four digits | content plus `01` |
+
+### `04` button
+
+Capture, snoop. Each code was sent by the app and its effect read from
+the status frames that followed.
+
+| Code | Effect | Seen |
+| --- | --- | --- |
+| `00` | Nothing changes; the heater replies with a status frame of kind 3. Sent twice on connecting. | 2026-12-08 18:40:14 |
+| `01` | Off. State went to `44` 0.33 s later. | 2026-12-09 08:01:33 |
+| `05` | Toggle auto start-stop. Byte 23 went `01` to `02`, and back on the next press. | 2026-12-08 18:52:43, 19:06:42, 19:06:46 |
+| `06` | Temperature mode. Byte 21 went `02` to `01`. | 2026-12-08 19:06:34 |
+| `07` | Gear mode. Byte 21 went `01` to `02`. | 2026-12-08 19:00:25 |
+| `09` | Toggle plateau mode. Byte 36 went `01` to `00`, and back on the next press. | 2026-12-08 18:57:42, 18:57:47 |
+| `0A` | Celsius. Byte 37 went `01` to `00`. | 2026-12-08 18:56:03 |
+| `0B` | Fahrenheit. Byte 37 went `00` to `01`. | 2026-12-08 18:51:35 |
+| `0C` | Metres. Byte 38 went `01` to `00`. | 2026-12-08 19:06:57 |
+| `0D` | Feet. Byte 38 went `00` to `01`. | 2026-12-08 18:55:56 |
+
+Button `05` sent in gear mode changed nothing: byte 23 stayed `02` (seen
+once, 2026-12-08 19:06:25).
+
+The on button was never sent in a capture: the one start seen was an
+auto restart. See "From the open-source projects".
+
+```
+00 02 00 01 00 01 00 0e | 04 00 00 09 | 00 00 00 00 00 00 00 00 01 | 0e
+```
+
+### `06` target temperature and `07` level
+
+Capture, snoop, 2026-12-08: 48 set-temperature and 7 set-level commands.
+
+- `06` takes the value and the unit. The reply, 0.11 to 0.17 s later, is
+  a status frame of kind 3 already showing the new target. The app sent
+  the unit the heater was in each time. It was accepted during start-up
+  (state `83`) as well as while heating.
+
+  ```
+  00 02 00 01 00 01 00 07 | 06 00 00 02 | 67 01 | 70      103 °F
+  ```
+
+- `07` takes one byte. There is no reply; the level showed in a pushed
+  status frame 0.3 to 0.5 s later. Sent only in gear mode.
+
+  ```
+  00 02 00 01 00 01 00 06 | 07 00 00 01 | 0a | 12          level 10
+  ```
+
+### `09` altitude offset
+
+Capture, snoop, 2026-12-08: seven commands. Status bytes 39 to 41 took
+the first three content bytes exactly, within 1.2 s. The reported
+altitude (bytes 33-34) did not move when the offset changed.
+
+```
+00 02 00 01 00 01 00 09 | 09 00 00 04 | 00 01 2c 01 | 3b   +300 ft
+00 02 00 01 00 01 00 09 | 09 00 00 04 | 01 03 84 00 | 95   −900 m
+```
+
+### `0A` clock
+
+Capture, snoop and direct. Hour, minute, second, weekday (Tuesday was
+`02`, Wednesday `03`), then `00`. The heater sent no reply to any of the
+19,002 the app sent, or to the 26 sent in the direct capture. Whether it
+sets a clock in the heater is not shown by a capture; the timer replies
+below carry the hour, minute and weekday back.
+
+```
+00 02 00 01 00 01 00 0a | 0a 00 00 05 | 12 28 0f 02 00 | 5a   18:40:15, Tuesday
+```
+
+### `0B` temperature unit query
+
+Capture, snoop, 2026-12-08: nine exchanges, on connecting and after each
+unit button. The app sends `02` then `00` or `01`. The reply is `02` then
+the heater's own unit: it matched status byte 37 all nine times,
+including twice when the app had sent the other value. Sending `01` did
+not change the heater's unit. What the leading `02` means is not known.
+
+```
+00 02 00 01 00 01 00 07 | 0b 00 00 02 | 02 01 | 10    sent, heater in Celsius
+00 03 00 01 00 01 00 07 | 0b 00 00 02 | 02 00 | 0f    reply
+```
+
+### `05` timers
+
+Capture, snoop and app log, 2026-12-08 and 12-09: 31 commands.
+
+Sent: hour, minute, second, weekday, then the operation, `01` to write
+the whole list or `02` to read it. A write is followed by six bytes per
+timer. Header byte 5 is `00` on these commands and on no others.
+
+Reply: hour, minute, weekday, one more byte, the operation, then the
+list.
+
+Six bytes per timer, named by the app's log: start hour, start minute,
+end hour, end minute, enabled (`01` or `00`), repeat days as a bit mask.
+
+- **The heater keeps the list.** A read 15 hours after the last write
+  returned both timers the app had written.
+- **The reply has one slot the app never wrote**, `00 00 00 00 00 ff`,
+  ahead of the app's timers. The app's log does not list it. When no timer
+  had been written the reply had no slots at all.
+- **The fourth reply byte** was `01` or `02`, and equalled status byte 23
+  (auto start-stop) at the time of each of the 34 replies seen, across
+  two changes of that flag. Not otherwise confirmed.
+- The app rewrites the whole list to switch one timer on or off.
+
+```
+read, nothing stored (2026-12-08 18:40:17)
+00 02 00 01 00 00 00 0a | 05 00 00 05 | 12 28 10 02 02 | 58
+00 03 00 01 00 01 00 0a | 05 00 00 05 | 12 28 02 01 02 | 49
+
+write one timer, 08:00 to 23:00, enabled, repeat 23 (2026-12-08 19:11:31)
+00 02 00 01 00 00 00 10 | 05 00 00 0b | 13 0b 1f 02 01  08 00 17 00 01 23 | 93
+00 03 00 01 00 01 00 16 | 05 00 00 11 | 13 0b 02 02 01  00 00 00 00 00 ff  08 00 17 00 01 23 | 7b
+```
+
+## State sequences and timings
+
+Each sequence below was seen once unless it says otherwise.
+
+**Start-up**, an auto restart (snoop, 2026-12-08 18:46:06):
+
+| State | Lasted |
+| --- | --- |
+| `80` | 2.0 s |
+| `81` | 8.0 s |
+| `83` | 70.1 s |
+| `87` | 46.1 s |
+| `85` | reached after 2 min 6 s |
+
+The body temperature read 38 °C at `85` and passed 200 °C about three
+minutes later.
+
+**Shut-down**, seen twice: an auto stop (app log, 2026-12-08 18:21:49)
+and the off button (snoop, 2026-12-09 08:01:33).
+
+| State | Auto stop | Off button |
+| --- | --- | --- |
+| `44` | 1.0 s | 0.4 s |
+| `45` | 7.0 s | 8.9 s |
+| `43` | 52.1 s | 51.1 s |
+| `41` | 4 min 56 s | 5 min 34 s |
+| `00` | reached after 5 min 56 s | reached after 6 min 35 s |
+
+Both times the body read just over 200 °C entering `41`, and `00` came
+when it read 50.0 °C.
+
+**Fan only** (direct, 2026-12-08 16:55): state `c1`, mode `03`, for the
+whole 126 s capture. How it is entered and left over Bluetooth has not
+been captured.
+
+## Behaviour notes
+
+- **An auto stop is a full shut-down.** With auto start-stop on, the
+  target was lowered from 27 to 22 while the cabin read 25, and the heater
+  went to `44` 3.2 s later and through the whole shut-down sequence. With
+  the target at 27 and the cabin at 24 to 25 it had kept heating (app log,
+  2026-12-08 18:21).
+- **Standby after an auto stop looks like off, with two differences.**
+  State `00` and mode `00` as when off, but byte 22 still holds the target
+  and byte 23 is `01` (snoop, 2026-12-08 18:40). After the off button
+  byte 22 is `00` (snoop, 2026-12-09 08:08); auto start-stop was off that
+  time, so off with it on has not been seen.
+
+  ```
+  00 01 00 01 00 01 00 23 | 03 00 00 1e |
+  ff ff 01 f4 00 00 00 00 00 00 16 01 01 04 00 01 90 00 00 d2
+  00 25 e4 00 01 00 00 00 00 00 | 9d
+  ```
+
+- **Auto restart** came 2 s after the cabin first read 18 °C with the
+  target at 22, with no command sent. The cabin had taken 18 minutes to
+  fall from 25 (snoop and app log, 2026-12-08 18:46).
+- **With auto start-stop off the heater does not stop by itself.** It
+  held state `85` from 2026-12-08 18:48 to 2026-12-09 08:01 with the cabin
+  reading above the target for hours, at the end 33 °C against a target
+  of 20 (snoop).
+- **Changes made on the heater show up in status.** The target moved in
+  pushed frames with no command on the link, at 2026-12-08 19:17 (29, 28,
+  29, 30, 28) and at 2026-12-09 00:00 (24 down to 21), and the fan level
+  moved the same way in the direct capture (snoop and direct).
+- **The temperature target survives a spell in gear mode.** It was 23
+  before button `07` and 23 again after button `06` (snoop, 2026-12-08,
+  seen once).
+- **Fan only has its own 1 to 10 level.** Turning the fan on at the
+  heater offers a level from 1 to 10 even when the heating mode is
+  temperature, so it is separate from the heating level (hardware, project
+  owner's heater, 2026-12-08). It is reported in byte 22 while in fan
+  only (direct, same day).
+- **Supply voltage** read 24.0 to 26.0 V and moved by a whole volt at a
+  time.
+
+## Differences from the open-source projects
+
+Recorded so a reader comparing code knows which reading the captures
+support on this heater. Other models may differ.
+
+**[1] Spettacolo83/homeassistant-diesel-heater**
+
+- It treats bytes 7-8 as a two-byte command number (`0E04`, `0706`,
+  `0A0A`). On the wire that is the same for fixed-length commands, but
+  byte 7 is part of a length: the timer frames carry `00 0a 05`, `00 10
+  05` and `00 16 05` as the list grows.
+- It reads the low half of byte 20 as a step number, with 7 as "standby,
+  temperature reached with auto on". Here `87` was the 46 s step before
+  `85` in a start, and an auto stop went `44`, `45`, `43`, `41`, `00`.
+- It treats byte 22 as absent when off or shutting down. Here it held the
+  target through an auto stop and in the standby after it.
+- It reads byte 18 as an altitude mode that button `09` cycles through
+  three values. Here byte 18 stayed `00` and button `09` flipped byte 36.
+- It names button `0D` an altitude query. Here `0D` set the height unit
+  to feet and `0C` set it to metres.
+- It calls data point `0A` a status query. Here the heater never replied
+  to it, and status is pushed whether or not it is sent.
+- Its docstring calls the voltage little-endian; its code and the
+  captures are big-endian.
+
+**[2] JC-Conner/hcalory-ble**
+
+- It reads the voltage from byte 25 alone (`78` = 12.0 V). On this 24 V
+  heater the value is `01 04` = 26.0 V, so both bytes are needed.
+- It reads the cabin temperature from byte 31 alone. Here the cabin
+  reached `01 4a` = 33.0 °C, and `02 b2` = 69.0 in Fahrenheit.
+- It takes temperatures to be Celsius always. Here they follow byte 37.
+- It gives byte 22 as 0 when the heater is off. Here that held after the
+  off button but not after an auto stop.
+- It names `85` "running" and `87` "heating". Here `87` came before `85`
+  and `85` was the steady state.
+- It says the heater closes the connection after every response. Here one
+  connection lasted 15 h 51 min.
+- It describes data point `0A` as a status query with a sequence number.
+  The maker's app fills the same bytes with the time of day.
+- Its commands for this model are the same frames with 12 more bytes in
+  front (`02 10 00 1d 00 19 00 04 00 52 03 00`). The maker's app sent each
+  frame with nothing in front. Whether this heater accepts the longer form
+  has not been tried.
+- Its README says a value can only be stepped; its code also sets one
+  directly with data point `07`, for a target as well as a level. Here the
+  app set the target with `06` and the level with `07`.
+
+**Le'Casa's earlier attempt** (`lib/drivers/hcalory_protocol.dart` in
+that repository)
+
+- Its frame template was one byte short, and it said the module usually
+  advertises no name. Neither holds for this heater.
+
+## From the open-source projects, not yet seen in a capture
+
+Source only. Each was read in the project named; none has been sent to or
+seen from this heater.
+
+| Claim | Source |
+| --- | --- |
+| Button `02` turns the heater on. | [1], [2] |
+| Button `03` steps the value up, `04` steps it down. | [2] |
+| Button `08` starts fan only. | [2]; [1] lists it as unverified |
+| State byte `ff` means a fault. | [2] |
+| A high half of `f` in the state byte means a fault, with the fault code in byte 22. | [1] |
+| Mode `08` means ignition failed. | [2] |
+| Data point `14` reads run time and fuel used for the session. | [1] |
+| An older module type uses service `0xFFF0`, with `0xFFF2` to write and `0xFFF1` to notify. | [1], [2] |
+| Fault codes 1 to 11: see `README.md` in this folder. | [1] |
+| There are nine module variants, told apart by the first two bytes of the manufacturer data. | [1] |
+
+## Leads, not yet seen in a capture
+
+- The maker's app may not offer a target change during shut-down or in
+  standby. It sent none in those periods, which a capture cannot tell
+  apart from nobody pressing the control.
+- Other Hcalory modules may lay the status frame out differently; only
+  this one has been captured.
 
 ## Open questions
 
-Commands are to be learned by recording the maker's app with Android's
-Bluetooth HCI snoop log while it is used, not by decompiling the app, so
-that this library's sources stay captures and other people's open code.
-
-- **Fan level command.** The status byte is known; the command that
-  sets the fan level is not.
-- **Clock.** Whether the `0A0A` query really sets the heater's clock.
-- **Other states.** Off, temperature mode, cooling down and a fault have
-  not been captured.
-- **Commands.** `0E04` (button), `0607` (level) and `0706` (target and
-  unit) are from upstream only; none has been sent.
+- **Fan only.** The command that starts it, the command that sets its
+  level, and how it is left.
+- **Turning on.** Button `02` has not been sent here.
+- **Timers.** Which bit of the repeat byte is which weekday (`23` was
+  seen for one timer, `00` for another); whether a timer fires with no
+  phone connected; what the extra slot in the reply is; whether the list
+  survives a power cut.
+- **The fourth byte of the timer reply.** It tracked auto start-stop; a
+  capture with more changes would settle it.
+- **Bytes 16 to 19 and 35.** Always `00` here.
+- **Negative temperatures.** The sign bytes were never set.
+- **Target in standby.** Whether the heater accepts a set-temperature
+  command when off or in standby.
+- **Clock.** Whether the `0A` message sets a clock, and how long status
+  keeps coming without it: the one link held with no clock message was
+  dropped after about 6 s, and 5 s between messages was enough.
+- **Leading `02` in the unit query** and whether anything other than `02`
+  is valid there.
+- **Auto start-stop thresholds.** One stop (cabin 3 above the target, on
+  lowering it) and one restart (cabin 4 below) have been seen.
+- **Gear mode and auto start-stop.** Button `05` was ignored in gear mode
+  once; whether the flag can be on in gear mode is not known.
+- **A fault.** None has been captured, so the fault state, the fault code
+  and the app's `errorCode` are unplaced.
 - **Wrong PIN.** Behaviour with a refused PIN has not been tested.
-
-## Leads, not yet checked here
-
-- An older module type uses service `0xFFF0`, which other brands'
-  modules share (survey and upstream).
-- The survey lists nine Hcalory variants in upstream; only this one has
-  been looked at.
-- Error table: see `README.md` in this folder.

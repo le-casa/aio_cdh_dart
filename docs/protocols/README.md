@@ -4,7 +4,8 @@ One file per protocol family. Each fact carries its source and how far it
 has been checked:
 
 - **Hardware:** seen on a real heater, with the date and who checked.
-- **Capture:** read from a captured frame kept in `test/vectors/`.
+- **Capture:** read from captured frames, with the date. The frames quoted
+  as examples are kept in `test/vectors/`; raw logs are not kept here.
 - **Source:** taken from someone else's code or documentation, not yet
   checked here.
 - **Lead:** from Le'Casa's earlier attempt or a single unconfirmed report.
@@ -16,8 +17,10 @@ The survey behind these notes is `../research/ble-protocols-and-flutter-plan.md`
 Do not share one error table across families. Two tables are in play so
 far, and they disagree on almost every number.
 
-**Hcalory** (lead: Le'Casa's `hcalory_protocol.dart`, itself re-implemented
-from open-source projects; not checked here):
+**Hcalory** (source: the same eleven codes are in
+[Spettacolo83/homeassistant-diesel-heater](https://github.com/Spettacolo83/homeassistant-diesel-heater),
+`const.py`, commit `abd04f7e`; no fault has been captured here, so none
+is checked):
 
 | Code | Meaning |
 | --- | --- |

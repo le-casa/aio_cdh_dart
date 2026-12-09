@@ -1,0 +1,254 @@
+{
+  "family": "hcalory",
+  "description": "One real example of each command the maker's app sent to the project owner's 24 V heater, with the heater's reply where there was one. From the phone's Bluetooth snoop log. See docs/protocols/hcalory.md.",
+  "checksum": "last byte = low byte of the sum of bytes 8 to n-2",
+  "frames": [
+    {
+      "label": "PIN 0000",
+      "captured": "2026-12-08T18:40:13",
+      "dataPoint": "0C",
+      "content": "0100000000",
+      "hex": "000200010001000a0c000005010000000012",
+      "reply": {
+        "dataPoint": "0C",
+        "content": "010000000001",
+        "hex": "000300010001000b0c00000601000000000114"
+      },
+      "note": "reply repeats the content and adds 01 (accepted)"
+    },
+    {
+      "label": "Temperature unit query, sent 01 while the heater was in Celsius",
+      "captured": "2026-12-08T18:40:14",
+      "dataPoint": "0B",
+      "content": "0201",
+      "hex": "00020001000100070b000002020110",
+      "reply": {
+        "dataPoint": "0B",
+        "content": "0200",
+        "hex": "00030001000100070b00000202000f"
+      },
+      "note": "reply carries the heater's unit: 00 Celsius"
+    },
+    {
+      "label": "Temperature unit query, heater in Fahrenheit",
+      "captured": "2026-12-08T18:51:35",
+      "dataPoint": "0B",
+      "content": "0201",
+      "hex": "00020001000100070b000002020110",
+      "reply": {
+        "dataPoint": "0B",
+        "content": "0201",
+        "hex": "00030001000100070b000002020110"
+      },
+      "note": "reply carries the heater's unit: 01 Fahrenheit"
+    },
+    {
+      "label": "Button 00: hello, sent after connecting",
+      "captured": "2026-12-08T18:40:14",
+      "dataPoint": "04",
+      "content": "000000000000000000",
+      "hex": "000200010001000e040000090000000000000000000d",
+      "reply": {
+        "dataPoint": "03",
+        "content": "ffff01f4000000000000160101040001900000d20025e400010000000000",
+        "hex": "00030001000100230300001effff01f4000000000000160101040001900000d20025e4000100000000009d"
+      },
+      "note": "reply is a status frame of kind 3"
+    },
+    {
+      "label": "Button 01: off",
+      "captured": "2026-12-09T08:01:33",
+      "dataPoint": "04",
+      "content": "000000000000000001",
+      "hex": "000200010001000e040000090000000000000000010e",
+      "reply": null,
+      "note": "no reply; the next pushed status frame shows state 44"
+    },
+    {
+      "label": "Button 05: toggle auto start-stop",
+      "captured": "2026-12-08T18:52:43",
+      "dataPoint": "04",
+      "content": "000000000000000005",
+      "hex": "000200010001000e0400000900000000000000000512",
+      "reply": null,
+      "note": "no reply; status byte 23 went 01 to 02"
+    },
+    {
+      "label": "Button 06: temperature mode",
+      "captured": "2026-12-08T19:06:34",
+      "dataPoint": "04",
+      "content": "000000000000000006",
+      "hex": "000200010001000e0400000900000000000000000613",
+      "reply": null,
+      "note": "no reply; status byte 21 went 02 to 01"
+    },
+    {
+      "label": "Button 07: gear mode",
+      "captured": "2026-12-08T19:00:25",
+      "dataPoint": "04",
+      "content": "000000000000000007",
+      "hex": "000200010001000e0400000900000000000000000714",
+      "reply": null,
+      "note": "no reply; status byte 21 went 01 to 02"
+    },
+    {
+      "label": "Button 09: toggle plateau mode",
+      "captured": "2026-12-08T18:57:42",
+      "dataPoint": "04",
+      "content": "000000000000000009",
+      "hex": "000200010001000e0400000900000000000000000916",
+      "reply": null,
+      "note": "no reply; status byte 36 went 01 to 00"
+    },
+    {
+      "label": "Button 0A: Celsius",
+      "captured": "2026-12-08T18:56:03",
+      "dataPoint": "04",
+      "content": "00000000000000000a",
+      "hex": "000200010001000e0400000900000000000000000a17",
+      "reply": null,
+      "note": "no reply; status byte 37 went 01 to 00"
+    },
+    {
+      "label": "Button 0B: Fahrenheit",
+      "captured": "2026-12-08T18:51:35",
+      "dataPoint": "04",
+      "content": "00000000000000000b",
+      "hex": "000200010001000e0400000900000000000000000b18",
+      "reply": null,
+      "note": "no reply; status byte 37 went 00 to 01"
+    },
+    {
+      "label": "Button 0C: metres",
+      "captured": "2026-12-08T19:06:57",
+      "dataPoint": "04",
+      "content": "00000000000000000c",
+      "hex": "000200010001000e0400000900000000000000000c19",
+      "reply": null,
+      "note": "no reply; status byte 38 went 01 to 00"
+    },
+    {
+      "label": "Button 0D: feet",
+      "captured": "2026-12-08T18:55:56",
+      "dataPoint": "04",
+      "content": "00000000000000000d",
+      "hex": "000200010001000e0400000900000000000000000d1a",
+      "reply": null,
+      "note": "no reply; status byte 38 went 00 to 01"
+    },
+    {
+      "label": "Set target temperature 27 C",
+      "captured": "2026-12-08T18:51:21",
+      "dataPoint": "06",
+      "content": "1b00",
+      "hex": "0002000100010007060000021b0023",
+      "reply": {
+        "dataPoint": "03",
+        "content": "ffff01f40000000085011b0100fa0008340000be00258000010000000000",
+        "hex": "00030001000100230300001effff01f40000000085011b0100fa0008340000be0025800001000000000050"
+      },
+      "note": "reply is a status frame of kind 3 with byte 22 = 27"
+    },
+    {
+      "label": "Set target temperature 103 F",
+      "captured": "2026-12-08T18:52:35",
+      "dataPoint": "06",
+      "content": "6701",
+      "hex": "000200010001000706000002670170",
+      "reply": {
+        "dataPoint": "03",
+        "content": "ffff01f4000000008501670100fa0011da00029e00258000010100000000",
+        "hex": "00030001000100230300001effff01f4000000008501670100fa0011da00029e002580000101000000002e"
+      },
+      "note": "reply is a status frame of kind 3 with byte 22 = 103"
+    },
+    {
+      "label": "Set gear level 10",
+      "captured": "2026-12-08T19:02:11",
+      "dataPoint": "07",
+      "content": "0a",
+      "hex": "0002000100010006070000010a12",
+      "reply": null,
+      "note": "no reply; the next pushed status frame shows byte 22 = 10"
+    },
+    {
+      "label": "Set altitude offset +300 ft",
+      "captured": "2026-12-08T18:57:15",
+      "dataPoint": "09",
+      "content": "00012c01",
+      "hex": "00020001000100090900000400012c013b",
+      "reply": null,
+      "note": "no reply; status bytes 39-41 became 00 01 2C"
+    },
+    {
+      "label": "Set altitude offset -900 m",
+      "captured": "2026-12-08T19:08:43",
+      "dataPoint": "09",
+      "content": "01038400",
+      "hex": "0002000100010009090000040103840095",
+      "reply": null,
+      "note": "no reply; status bytes 39-41 became 01 03 84"
+    },
+    {
+      "label": "Clock: 18:40:15, Tuesday",
+      "captured": "2026-12-08T18:40:16",
+      "dataPoint": "0A",
+      "content": "12280f0200",
+      "hex": "000200010001000a0a00000512280f02005a",
+      "reply": null,
+      "note": "no reply; sent every 3 s by the maker's app"
+    },
+    {
+      "label": "Timers: read, heater has none",
+      "captured": "2026-12-08T18:40:17",
+      "dataPoint": "05",
+      "content": "1228100202",
+      "hex": "000200010000000a05000005122810020258",
+      "reply": {
+        "dataPoint": "05",
+        "content": "1228020102",
+        "hex": "000300010001000a05000005122802010249"
+      },
+      "note": "header flag byte 5 is 00 on timer commands; reply has no slots"
+    },
+    {
+      "label": "Timers: write a list of one (08:00 to 23:00, enabled, repeat 23)",
+      "captured": "2026-12-08T19:11:31",
+      "dataPoint": "05",
+      "content": "130b1f0201080017000123",
+      "hex": "00020001000000100500000b130b1f020108001700012393",
+      "reply": {
+        "dataPoint": "05",
+        "content": "130b0202010000000000ff080017000123",
+        "hex": "000300010001001605000011130b0202010000000000ff0800170001237b"
+      },
+      "note": "reply has one extra leading slot 00 00 00 00 00 FF"
+    },
+    {
+      "label": "Timers: write a list of two (second: 00:00 to 00:12, enabled, repeat 00)",
+      "captured": "2026-12-08T19:14:35",
+      "dataPoint": "05",
+      "content": "130e2302010800170000230000000c0100",
+      "hex": "000200010000001605000011130e2302010800170000230000000c0100ac",
+      "reply": {
+        "dataPoint": "05",
+        "content": "130e0202010000000000ff0800170000230000000c0100",
+        "hex": "000300010001001c05000017130e0202010000000000ff0800170000230000000c010090"
+      },
+      "note": "reply echoes both after the extra slot"
+    },
+    {
+      "label": "Timers: read the next morning, Wednesday",
+      "captured": "2026-12-09T10:31:37",
+      "dataPoint": "05",
+      "content": "0a1f250302",
+      "hex": "000200010000000a050000050a1f2503025d",
+      "reply": {
+        "dataPoint": "05",
+        "content": "0a1f0302020000000000ff0800170000230000000c0000",
+        "hex": "000300010001001c050000170a1f0302020000000000ff0800170000230000000c000099"
+      },
+      "note": "the heater still returns both timers"
+    }
+  ]
+}
