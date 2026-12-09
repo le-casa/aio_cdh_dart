@@ -13,8 +13,14 @@ It is the shared core of two apps in the Le'Casa family:
 
 ## Status
 
-Nothing is implemented yet. This repository holds the research, the
-protocol notes and an empty package.
+The shared core is in place and tested: the heater model, the commands,
+the session an app holds for one heater, the byte-pipe interface an app
+implements, and a simulated heater (`FakeHeater`) that needs no Bluetooth.
+
+No real protocol is implemented yet. There is no detection and no driver,
+so the library cannot talk to an actual heater, and nothing uses the
+byte-pipe interface so far. The research and the protocol notes are in
+`docs/`.
 
 The name is short for "all-in-one Chinese diesel heater, Dart".
 
@@ -40,12 +46,15 @@ it uses, and the library does the rest:
 - **Fake heaters:** a simulated heater per family, for tests and for the
   demo heater an app store reviewer needs.
 
-Planned layout once code starts:
+Layout. `src/detect/`, `src/drivers/` and `test/vectors/` are planned and
+do not exist yet:
 
 ```
 lib/
   aio_cdh_dart.dart     public API
   src/model/             heater state, capabilities, errors
+  src/command.dart       what an app can ask a heater to do
+  src/session.dart       what an app holds for one heater
   src/transport.dart     the byte pipe an app implements
   src/detect/            advertisement, GATT and probe scoring
   src/drivers/           one folder per protocol family
@@ -56,6 +65,50 @@ docs/
   protocols/             what is known about each family, and how well
   research/              the survey this plan came from
 ```
+
+## Using the simulated heater
+
+`FakeHeater` is a `HeaterSession`, the same interface a real heater will
+have, so screens built on it need no change when a driver arrives.
+
+```dart
+import 'package:aio_cdh_dart/aio_cdh_dart.dart';
+
+Future<void> main() async {
+  final heater = FakeHeater();
+
+  // Show only what this heater supports.
+  final target = heater.capabilities.targetTemperatureRange;
+  print('Target from ${target?.min} to ${target?.max} °C');
+
+  // `state` is the current reading; `states` emits each change after it.
+  print(heater.state.phase); // RunPhase.off
+  final changes = heater.states.listen((state) {
+    print('${state.phase.name}: cabin ${state.cabinTemperature} °C');
+  });
+
+  await heater.send(const SetTargetTemperature(22));
+  await heater.send(const StartHeating()); // selfTest, igniting, running
+
+  try {
+    await heater.send(const StartVentilation());
+  } on CommandRejectedException catch (e) {
+    print(e.reason); // CommandRejection.notAllowedNow: it is heating
+  }
+
+  await Future<void>.delayed(const Duration(seconds: 10));
+  await heater.send(const StopHeater()); // coolingDown, then off
+
+  await changes.cancel();
+  await heater.close(); // stops its timers
+}
+```
+
+A phase lasts a few seconds by default. Pass
+`timings: FakeHeaterTimings.realistic` for about one, two and three
+minutes, or your own `FakeHeaterTimings`. `injectFault` puts the heater in
+the fault phase with an error of your choosing; starting it again clears
+the fault.
 
 ## Protocol families
 
