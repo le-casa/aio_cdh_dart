@@ -8,8 +8,10 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 /// Proves the captured Hcalory frames in `test/vectors/hcalory/` follow the
-/// frame rules written down in `docs/protocols/hcalory.md`. There is no
-/// driver yet, so this checks the vectors themselves, not a parser.
+/// frame rules written down in `docs/protocols/hcalory.md`. This checks the
+/// vectors themselves with no driver code, so a mistake in the driver cannot
+/// hide a mistake here. The driver's own tests are in
+/// `test/drivers/hcalory/`.
 void main() {
   List<int> bytesOf(String hex) {
     expect(hex.length.isEven, isTrue, reason: 'odd hex length: $hex');

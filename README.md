@@ -17,10 +17,21 @@ The shared core is in place and tested: the heater model, the commands,
 the session an app holds for one heater, the byte-pipe interface an app
 implements, and a simulated heater (`FakeHeater`) that needs no Bluetooth.
 
-No real protocol is implemented yet. There is no detection and no driver,
-so the library cannot talk to an actual heater, and nothing uses the
-byte-pipe interface so far. The research and the protocol notes are in
-`docs/`.
+One protocol family has a driver: **Hcalory**, for the maker's own
+Bluetooth module (service `0xBD39`). It is written from captures of one
+24 V heater and tested against the real frames in `test/vectors/`. It has
+not yet been run against a heater. `docs/protocols/hcalory.md` says what
+each part rests on; the short version:
+
+- Reading the heater's state, switching it off, changing mode, and setting
+  a level or a target are built from captured frames.
+- Switching it on and starting fan only use buttons that are known from
+  two open-source projects and have **not been confirmed on hardware**.
+- The fan level is reported but cannot be set: how to set it is not known.
+- Fault codes have never been seen on a heater.
+
+Detection covers the first of its three stages, the advertisement, for
+that one family. The other families have notes in `docs/` and no code.
 
 The name is short for "all-in-one Chinese diesel heater, Dart".
 
@@ -46,8 +57,8 @@ it uses, and the library does the rest:
 - **Fake heaters:** a simulated heater per family, for tests and for the
   demo heater an app store reviewer needs.
 
-Layout. `src/detect/` and `src/drivers/` are planned and do not exist
-yet:
+Layout. `src/detect/` scores advertisements for Hcalory only so far, and
+`src/drivers/` has the one family, `hcalory/`:
 
 ```
 lib/
@@ -56,8 +67,9 @@ lib/
   src/command.dart       what an app can ask a heater to do
   src/session.dart       what an app holds for one heater
   src/transport.dart     the byte pipe an app implements
-  src/detect/            advertisement, GATT and probe scoring
+  src/detect/            advertisement scoring; GATT and probe to come
   src/drivers/           one folder per protocol family
+    hcalory/             frames, status, commands and the session
   src/sim/               fake heaters
 test/
   vectors/               captured frames, one file per family
@@ -68,8 +80,9 @@ docs/
 
 ## Using the simulated heater
 
-`FakeHeater` is a `HeaterSession`, the same interface a real heater will
-have, so screens built on it need no change when a driver arrives.
+`FakeHeater` is a `HeaterSession`, the same interface a real heater has,
+so screens built on it need no change when they are given a driver's
+session.
 
 ```dart
 import 'package:aio_cdh_dart/aio_cdh_dart.dart';
@@ -110,6 +123,64 @@ minutes, or your own `FakeHeaterTimings`. `injectFault` puts the heater in
 the fault phase with an error of your choosing; starting it again clears
 the fault.
 
+## Using the Hcalory driver
+
+The app scans and connects with its own Bluetooth plugin, then hands the
+library a `ByteTransport` for the connected heater. `HcalorySession` is a
+`HeaterSession` like `FakeHeater`.
+
+```dart
+import 'package:aio_cdh_dart/aio_cdh_dart.dart';
+
+/// Called by the app for each advertisement its scan finds.
+bool looksLikeHcalory(List<String> serviceUuids, String? localName) =>
+    scoreHcaloryAdvertisement(
+      serviceUuids: serviceUuids,
+      localName: localName,
+    ) >
+    0;
+
+/// Called once the app has connected and wrapped the characteristics
+/// `HcaloryGatt.notify` and `HcaloryGatt.write` of the service
+/// `HcaloryGatt.service` in its own `ByteTransport`.
+Future<void> useHeater(ByteTransport transport) async {
+  // Signs in with the PIN and starts holding the link.
+  final heater = HcalorySession(transport, pin: '0000');
+
+  heater.linkChanges.listen((link) {
+    if (link == HeaterLink.lost) {
+      print('Heater unreachable: ${heater.linkLoss}');
+    }
+  });
+  heater.states.listen((state) {
+    print('${state.phase.name}: cabin ${state.cabinTemperature} °C');
+  });
+
+  // The first change is either connected, with a first reading, or lost.
+  // Only a stop can be sent before it.
+  if (await heater.linkChanges.first != HeaterLink.connected) {
+    await heater.close();
+    return;
+  }
+
+  try {
+    await heater.send(const SetTargetTemperature(22));
+  } on CommandRejectedException catch (e) {
+    print(e.message); // for example: it is in level mode, not temperature
+  }
+
+  await heater.send(const StopHeater()); // never held back
+  await heater.close(); // stops its timers; disconnecting is the app's job
+}
+```
+
+The session does not reconnect. When `link` is `HeaterLink.lost` it keeps
+the last reading; open a new session over a new connection.
+
+`heater.status` holds what the shared model has no field for: auto
+start-stop, the unit the heater shows, plateau mode and the altitude
+offset.
+
 ## Protocol families
 
 From the survey in `docs/research/`. "Evidence" is how well each is known
@@ -117,7 +188,7 @@ today, which decides the order of work.
 
 | Family | Seen in | Evidence |
 | --- | --- | --- |
-| Hcalory | Hcalory heaters | Open-source implementations; the project owner has one to test on |
+| Hcalory | Hcalory heaters | Captures of the project owner's heater, plus open-source implementations; driver in place |
 | AA55 / AA66 (four frame variants) | AirHeaterBLE, `BYD-` modules, Vevor-style rebadges | Several open-source implementations |
 | Sunster V2.1 (FEAA / CBFF) | Sunster | Open-source implementation; obfuscation keyed on the MAC address, an open problem on iOS |
 | ABBA | AirHeaterPro, AirHeaterCC | Open-source documentation |
@@ -125,8 +196,8 @@ today, which decides the order of work.
 | Neo / Warm Drive | Sunster Neo | Thin |
 | FDIK | FDIK modules | One author's notes |
 
-Proposed order: Hcalory first, because there is a real heater to check it
-against, then AA55/AA66, then the rest as hardware or captures turn up.
+Order of work: Hcalory came first, because there is a real heater to check
+it against; then AA55/AA66, then the rest as hardware or captures turn up.
 
 ## Earlier attempt in Le'Casa
 
