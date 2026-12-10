@@ -150,10 +150,21 @@ final class FakeHeater implements HeaterSession {
   final double _restVoltage;
   final StreamController<HeaterState> _controller =
       StreamController<HeaterState>.broadcast();
+  final StreamController<HeaterLink> _linkController =
+      StreamController<HeaterLink>.broadcast();
   late HeaterState _state;
   late final Timer _ticker;
   Timer? _phaseTimer;
   bool _closed = false;
+
+  /// Always [HeaterLink.connected]: a simulated heater has no link to
+  /// lose.
+  @override
+  HeaterLink get link => HeaterLink.connected;
+
+  /// Never emits, since [link] never changes. It closes with the heater.
+  @override
+  Stream<HeaterLink> get linkChanges => _linkController.stream;
 
   @override
   HeaterState get state => _state;
@@ -198,7 +209,8 @@ final class FakeHeater implements HeaterSession {
     _ticker.cancel();
     _phaseTimer?.cancel();
     _phaseTimer = null;
-    return _controller.close();
+    return Future.wait<void>([_controller.close(), _linkController.close()])
+        .then((_) {});
   }
 
   void _checkOpen() {

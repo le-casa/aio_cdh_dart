@@ -39,4 +39,7 @@ own `temperatureUnit`, and altitude and offset in its `heightUnit`; a
 driver converts to Celsius and metres afterwards.
 
 `test/vectors_test.dart` checks every frame here against the length and
-checksum rules in `docs/protocols/hcalory.md`.
+checksum rules in `docs/protocols/hcalory.md`, with no driver code. The
+tests in `test/drivers/hcalory/` then run the driver against them: every
+status frame through the parser, and every command frame rebuilt byte for
+byte by the encoder.

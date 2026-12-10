@@ -361,7 +361,9 @@ Capture, snoop and direct. Hour, minute, second, weekday (Tuesday was
 `02`, Wednesday `03`), then `00`. The heater sent no reply to any of the
 19,002 the app sent, or to the 26 sent in the direct capture. Whether it
 sets a clock in the heater is not shown by a capture; the timer replies
-below carry the hour, minute and weekday back.
+below carry the hour, minute and weekday back. Only those two weekdays
+have been seen; [1] fills the byte with 1 for Monday up to 7 for Sunday,
+which agrees with both.
 
 ```
 00 02 00 01 00 01 00 0a | 0a 00 00 05 | 12 28 0f 02 00 | 5a   18:40:15, Tuesday
@@ -559,7 +561,9 @@ seen from this heater.
 | Mode `08` means ignition failed. | [2] |
 | Data point `14` reads run time and fuel used for the session. | [1] |
 | An older module type uses service `0xFFF0`, with `0xFFF2` to write and `0xFFF1` to notify. | [1], [2] |
-| Fault codes 1 to 11: see `README.md` in this folder. | [1] |
+| Fault codes 1 to 11: see `README.md` in this folder. [1] says the maker's app establishes the codes E01 to E11 but not what each means. | [1] |
+| The weekday in the clock message is 1 for Monday up to 7 for Sunday. Tuesday and Wednesday are confirmed by capture. | [1] |
+| A PIN other than `0000` is sent as one byte per digit, and the last byte of the reply is 1 when it is accepted. | [1] |
 | There are nine module variants, told apart by the first two bytes of the manufacturer data. | [1] |
 
 ## Leads, not yet seen in a capture
@@ -597,3 +601,65 @@ seen from this heater.
 - **A fault.** None has been captured, so the fault state, the fault code
   and the app's `errorCode` are unplaced.
 - **Wrong PIN.** Behaviour with a refused PIN has not been tested.
+- **Weekdays.** The clock message has been seen on a Tuesday and a
+  Wednesday only. Sunday as `07` rests on [1].
+- **Settings outside their mode.** What a level command does in
+  temperature mode, a target command in gear mode, and a mode button when
+  the heater is off. [2] sets a target with the level data point, so the
+  first may not be harmless.
+
+## The driver in this library
+
+`lib/src/drivers/hcalory/`, written from this file and tested against the
+frames in `test/vectors/hcalory/`. As of 2026-12-09 it has not been run
+against a heater. This section says which facts above each part rests on.
+
+**Run phase.** From the state byte, with the mode byte for the two cases
+it decides:
+
+| State byte | Library's phase | Rests on |
+| --- | --- | --- |
+| `00`, auto start-stop on and byte 22 not 0 | standby | Capture: the two differences seen between standby after an auto stop and off. |
+| `00` otherwise | off | Capture for the off button with auto start-stop off (byte 22 at 0). The other two combinations have not been seen and are taken as off. |
+| `80`, `81`, `83` (heating, pump off) | self test | Capture. |
+| `87` (heating, pump and glow plug on) | igniting | Capture. |
+| `85` (heating, pump on, glow plug off) | running | Capture. |
+| `41` to `45` | cooling down | Capture. |
+| `c1` | ventilating | Capture. |
+| high half `f` | fault, code from byte 22 | Source [1] only. |
+| any, with mode `08` | fault, no code | Source [2] only. |
+| anything else | unknown | Never seen. |
+
+Byte 22 becomes the target in temperature mode (and in standby when it is
+not 0), the level in gear mode and the fan level in fan only. Temperatures
+are converted to Celsius and altitude to metres when the frame is in
+Fahrenheit or feet.
+
+**Commands.**
+
+| The library's command | Sent as | Rests on | When the driver sends it |
+| --- | --- | --- | --- |
+| Stop | button `01` | Capture | Always, even before the first status frame. |
+| Set heating mode | button `06` or `07` | Capture | Only in temperature or gear mode. |
+| Set target temperature | data point `06`, in the heater's unit | Capture | Only in temperature mode. |
+| Set heating level | data point `07` | Capture | Only in gear mode. |
+| Start heating | button `02` | Source [1], [2]; **not confirmed on hardware** | When off, in standby or in a fault. |
+| Start fan only | button `08` | Source [2]; **not confirmed on hardware** | When off, in standby or in a fault. |
+| Set fan level | not sent | Nothing says how | Never; the driver reports no fan level range. |
+
+A setting is refused outside the mode a capture showed it working in,
+since what the frame does elsewhere is an open question above.
+
+**Link.** The driver writes every frame without response, sends the PIN on
+opening, and sends the clock message every 3 s as the maker's app does. It
+takes the link as up at the first status frame, and as lost when the PIN
+reply does not end in `01` (source [1]; a refusal has not been captured),
+when no status frame comes for 10 s, or when the connection closes. It
+does not send the unit query, button `00` or the timer read that the
+maker's app sends on connecting: the direct capture held a link and
+received status with the PIN and the clock message alone.
+
+**Not in the driver.** Timers, the altitude offset, the unit query, and the
+buttons for auto start-stop, plateau mode and units have no command in the
+library yet. Their frames are in the vectors and the codec reads and
+builds them. The status fields for them are read.

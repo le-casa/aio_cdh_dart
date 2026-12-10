@@ -847,6 +847,33 @@ void main() {
     });
   });
 
+  group('link', () {
+    test('is connected in every phase and never changes', () {
+      withHeater((async, heater) {
+        final seen = <HeaterLink>[];
+        heater.linkChanges.listen(seen.add);
+        expect(heater.link, HeaterLink.connected);
+        runUp(async, heater);
+        heater.injectFault(flameOut);
+        async.elapse(const Duration(minutes: 1));
+        expect(heater.link, HeaterLink.connected);
+        expect(seen, isEmpty);
+      });
+    });
+
+    test('its stream ends when the heater is closed', () {
+      fakeAsync((async) {
+        final heater = FakeHeater(timings: timings);
+        var done = false;
+        heater.linkChanges.listen((_) {}, onDone: () => done = true);
+        heater.close();
+        async.flushMicrotasks();
+        expect(done, isTrue);
+        expect(heater.link, HeaterLink.connected);
+      });
+    });
+  });
+
   group('close', () {
     test('ends the stream and stops every timer, mid start', () {
       fakeAsync((async) {

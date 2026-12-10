@@ -1,0 +1,545 @@
+// aio_cdh_dart - Dart library for diesel air heaters over Bluetooth.
+// Copyright (C) 2026 the aio_cdh_dart authors.
+// SPDX-License-Identifier: GPL-3.0-or-later WITH App-Store-Exception
+
+import 'package:aio_cdh_dart/aio_cdh_dart.dart';
+import 'package:aio_cdh_dart/src/drivers/hcalory/hcalory_errors.dart';
+import 'package:test/test.dart';
+
+import 'support.dart';
+
+/// The run phase each state byte seen on the heater maps to.
+const phaseOfState = {
+  '80': RunPhase.selfTest,
+  '81': RunPhase.selfTest,
+  '83': RunPhase.selfTest,
+  '87': RunPhase.igniting,
+  '85': RunPhase.running,
+  '44': RunPhase.coolingDown,
+  '45': RunPhase.coolingDown,
+  '43': RunPhase.coolingDown,
+  '41': RunPhase.coolingDown,
+  'C1': RunPhase.ventilating,
+};
+
+HcaloryStatus statusOf(String hex) {
+  final status = HcaloryStatus.tryParse(frameOf(hex));
+  if (status == null) throw StateError('Not a status frame: $hex');
+  return status;
+}
+
+void main() {
+  group('every captured status frame', () {
+    test('parses to the values recorded beside it', () {
+      for (final entry in statusVectors) {
+        final label = entry['label'] as String;
+        final decoded = entry['decoded'] as Map<String, dynamic>;
+        final status = statusOf(entry['hex'] as String);
+
+        expect(status.isReply, decoded['kind'] == 3, reason: label);
+        expect(decoded['coPpmRaw'], 0xFFFF, reason: label);
+        expect(status.carbonMonoxide, isNull, reason: label);
+        expect(
+          status.carbonMonoxideLimit,
+          decoded['coShutdownPpm'],
+          reason: label,
+        );
+        expect(
+          status.stateByte,
+          int.parse(decoded['state'] as String, radix: 16),
+          reason: label,
+        );
+        expect(status.run.name, decoded['run'], reason: label);
+        expect(status.fuelPump, decoded['fuelPump'], reason: label);
+        expect(status.glowPlug, decoded['glowPlug'], reason: label);
+        expect(status.fan, decoded['fan'], reason: label);
+        expect(status.mode.name, decoded['mode'], reason: label);
+        expect(status.setValue, decoded['setValue'], reason: label);
+        expect(status.autoStartStop, decoded['autoStartStop'], reason: label);
+        expect(status.voltage, decoded['voltage'], reason: label);
+        expect(
+          status.bodyTemperature,
+          decoded['bodyTemperature'],
+          reason: label,
+        );
+        expect(
+          status.cabinTemperature,
+          decoded['cabinTemperature'],
+          reason: label,
+        );
+        expect(status.temperatureUnit, switch (decoded['temperatureUnit']) {
+          'C' => HcaloryTemperatureUnit.celsius,
+          'F' => HcaloryTemperatureUnit.fahrenheit,
+          final other => fail('$label: unit $other'),
+        }, reason: label);
+        expect(status.altitude, decoded['altitude'], reason: label);
+        expect(status.heightUnit, switch (decoded['heightUnit']) {
+          'm' => HcaloryHeightUnit.metres,
+          'ft' => HcaloryHeightUnit.feet,
+          final other => fail('$label: unit $other'),
+        }, reason: label);
+        expect(status.plateauMode, decoded['plateauMode'], reason: label);
+        expect(status.altitudeOffset, decoded['altitudeOffset'], reason: label);
+      }
+    });
+
+    test('maps to the run phase its state byte stands for', () {
+      for (final entry in statusVectors) {
+        final label = entry['label'] as String;
+        final decoded = entry['decoded'] as Map<String, dynamic>;
+        final state = statusOf(entry['hex'] as String).toHeaterState();
+        final stateByte = decoded['state'] as String;
+
+        if (stateByte == '00') {
+          // Off and standby share the state byte: standby keeps a target
+          // and has auto start-stop on.
+          final standby =
+              decoded['autoStartStop'] == true && decoded['setValue'] != 0;
+          expect(
+            state.phase,
+            standby ? RunPhase.standby : RunPhase.off,
+            reason: label,
+          );
+        } else {
+          expect(phaseOfState, contains(stateByte), reason: label);
+          expect(state.phase, phaseOfState[stateByte], reason: label);
+        }
+        expect(state.rawPhase, int.parse(stateByte, radix: 16), reason: label);
+        expect(state.error, isNull, reason: label);
+        expect(state.carbonMonoxide, isNull, reason: label);
+      }
+    });
+
+    test('reports its set value in the one field its mode gives it', () {
+      for (final entry in statusVectors) {
+        final label = entry['label'] as String;
+        final decoded = entry['decoded'] as Map<String, dynamic>;
+        final state = statusOf(entry['hex'] as String).toHeaterState();
+        final value = decoded['setValue'] as int;
+        final celsius = decoded['temperatureUnit'] == 'C';
+
+        switch (decoded['mode']) {
+          case 'temperature':
+            expect(state.heatingMode, HeatingMode.temperature, reason: label);
+            if (celsius) expect(state.targetTemperature, value, reason: label);
+            expect(state.targetTemperature, isNotNull, reason: label);
+            expect(state.heatingLevel, isNull, reason: label);
+            expect(state.fanLevel, isNull, reason: label);
+          case 'gear':
+            expect(state.heatingMode, HeatingMode.level, reason: label);
+            expect(state.heatingLevel, value, reason: label);
+            expect(state.targetTemperature, isNull, reason: label);
+            expect(state.fanLevel, isNull, reason: label);
+          case 'fanOnly':
+            expect(state.heatingMode, isNull, reason: label);
+            expect(state.fanLevel, value, reason: label);
+            expect(state.heatingLevel, isNull, reason: label);
+            expect(state.targetTemperature, isNull, reason: label);
+          case 'standby':
+            expect(state.heatingMode, isNull, reason: label);
+            expect(
+              state.targetTemperature,
+              value == 0 ? isNull : value,
+              reason: label,
+            );
+            expect(state.heatingLevel, isNull, reason: label);
+            expect(state.fanLevel, isNull, reason: label);
+          default:
+            fail('$label: mode ${decoded['mode']}');
+        }
+      }
+    });
+
+    test('keeps Celsius readings as they are', () {
+      for (final entry in statusVectors) {
+        final decoded = entry['decoded'] as Map<String, dynamic>;
+        if (decoded['temperatureUnit'] != 'C') continue;
+        final label = entry['label'] as String;
+        final state = statusOf(entry['hex'] as String).toHeaterState();
+        expect(
+          state.bodyTemperature,
+          decoded['bodyTemperature'],
+          reason: label,
+        );
+        expect(
+          state.cabinTemperature,
+          decoded['cabinTemperature'],
+          reason: label,
+        );
+        expect(state.supplyVoltage, decoded['voltage'], reason: label);
+      }
+    });
+
+    test('reports altitude in metres whichever unit the frame is in', () {
+      for (final entry in statusVectors) {
+        final label = entry['label'] as String;
+        final decoded = entry['decoded'] as Map<String, dynamic>;
+        final state = statusOf(entry['hex'] as String).toHeaterState();
+        // The heater read 940 to 970 m all night; in feet it sent 3149.6
+        // or 3182.4, which are 960 and 970 m.
+        final metres = switch (decoded['altitude']) {
+          3149.6 => 960,
+          3182.4 => 970,
+          final double value => value.round(),
+          final other => fail('$label: altitude $other'),
+        };
+        expect(state.altitude, metres, reason: label);
+        expect(state.altitude, inInclusiveRange(940, 970), reason: label);
+      }
+    });
+  });
+
+  group('named frames, in full', () {
+    test('heating in temperature mode, target 25 °C', () {
+      expect(
+        statusOf(statusHex(heating25C)).toHeaterState(),
+        const HeaterState(
+          phase: RunPhase.running,
+          rawPhase: 0x85,
+          heatingMode: HeatingMode.temperature,
+          targetTemperature: 25,
+          cabinTemperature: 19,
+          bodyTemperature: 38,
+          supplyVoltage: 25,
+          altitude: 970,
+        ),
+      );
+    });
+
+    test('Fahrenheit is converted: 104 °F, body 439 °F, cabin 66 °F', () {
+      final status = statusOf(statusHex(heating104F));
+      expect(status.temperatureUnit, HcaloryTemperatureUnit.fahrenheit);
+      expect(status.setValue, 104);
+      expect(
+        status.toHeaterState(),
+        const HeaterState(
+          phase: RunPhase.running,
+          rawPhase: 0x85,
+          heatingMode: HeatingMode.temperature,
+          targetTemperature: 40,
+          cabinTemperature: 18.9,
+          bodyTemperature: 226.1,
+          supplyVoltage: 25,
+          altitude: 960,
+        ),
+      );
+    });
+
+    test('Fahrenheit and feet together: 74 °F and 3149.6 ft', () {
+      expect(
+        statusOf(statusHex(heatingFeet)).toHeaterState(),
+        const HeaterState(
+          phase: RunPhase.running,
+          rawPhase: 0x85,
+          heatingMode: HeatingMode.temperature,
+          targetTemperature: 23.3,
+          cabinTemperature: 20,
+          bodyTemperature: 236.1,
+          supplyVoltage: 25,
+          altitude: 960,
+        ),
+      );
+    });
+
+    test('gear mode at level 10', () {
+      expect(
+        statusOf(statusHex(gearLevel10)).toHeaterState(),
+        const HeaterState(
+          phase: RunPhase.running,
+          rawPhase: 0x85,
+          heatingMode: HeatingMode.level,
+          heatingLevel: 10,
+          cabinTemperature: 21,
+          bodyTemperature: 236,
+          supplyVoltage: 26,
+          altitude: 960,
+        ),
+      );
+    });
+
+    test('fan only at level 5, in Fahrenheit and feet', () {
+      expect(
+        statusOf(statusHex(fanOnlyLevel5F)).toHeaterState(),
+        const HeaterState(
+          phase: RunPhase.ventilating,
+          rawPhase: 0xC1,
+          fanLevel: 5,
+          cabinTemperature: 20.6,
+          bodyTemperature: 30,
+          supplyVoltage: 26,
+          altitude: 970,
+        ),
+      );
+    });
+
+    test('standby after an auto stop keeps its target', () {
+      final status = statusOf(statusHex(standbyAfterAutoStop));
+      expect(status.autoStartStop, isTrue);
+      expect(
+        status.toHeaterState(),
+        const HeaterState(
+          phase: RunPhase.standby,
+          rawPhase: 0x00,
+          targetTemperature: 22,
+          cabinTemperature: 21,
+          bodyTemperature: 40,
+          supplyVoltage: 26,
+          altitude: 970,
+        ),
+      );
+    });
+
+    test('off after the off button has no target', () {
+      final status = statusOf(statusHex(offAfterManualStop));
+      expect(status.autoStartStop, isFalse);
+      expect(
+        status.toHeaterState(),
+        const HeaterState(
+          phase: RunPhase.off,
+          rawPhase: 0x00,
+          cabinTemperature: 32,
+          bodyTemperature: 50,
+          supplyVoltage: 26,
+          altitude: 950,
+        ),
+      );
+    });
+
+    test('an auto stop keeps the target while shutting down, the off '
+        'button does not', () {
+      final auto = statusOf(statusHex(shutDownAuto)).toHeaterState();
+      expect(auto.phase, RunPhase.coolingDown);
+      expect(auto.targetTemperature, 22);
+      final manual = statusOf(statusHex(shutDownManual)).toHeaterState();
+      expect(manual.phase, RunPhase.coolingDown);
+      expect(manual.targetTemperature, isNull);
+    });
+
+    test('the altitude offset is in whole units and takes its sign', () {
+      final feet = statusOf(statusHex(heatingOffsetFeet));
+      expect(feet.altitudeOffset, 300);
+      expect(feet.heightUnit, HcaloryHeightUnit.feet);
+      final metres = statusOf(statusHex(heatingOffsetMetres));
+      expect(metres.altitudeOffset, -900);
+      expect(metres.heightUnit, HcaloryHeightUnit.metres);
+    });
+
+    test('a status frame sent as a reply reads the same as a pushed one', () {
+      final reply = statusOf(replyHex(setTarget27CVector));
+      expect(reply.isReply, isTrue);
+      expect(reply.toHeaterState().targetTemperature, 27);
+      expect(reply.toHeaterState().phase, RunPhase.running);
+
+      final hello = statusOf(
+        replyHex('Button 00: hello, sent after connecting'),
+      );
+      final pushed = statusOf(statusHex(standbyAfterAutoStop));
+      expect(hello.isReply, isTrue);
+      expect(pushed.isReply, isFalse);
+      expect(hello, pushed);
+      expect(hello.hashCode, pushed.hashCode);
+    });
+  });
+
+  group('what is not a status frame', () {
+    test('another data point is not parsed', () {
+      expect(HcaloryStatus.tryParse(frameOf(replyHex(pinVector))), isNull);
+      expect(
+        HcaloryStatus.tryParse(frameOf(replyHex(timersReadVector))),
+        isNull,
+      );
+      expect(
+        HcaloryStatus.tryParse(frameOf(commandHex(buttonOffVector))),
+        isNull,
+      );
+    });
+
+    test('a status data point of another length is not parsed', () {
+      // No capture: the content of a real frame, one byte short and one
+      // byte long.
+      final content = frameOf(statusHex(heating25C)).content;
+      for (final length in [0, 26, 29, 31]) {
+        final frame = HcaloryFrame(
+          kind: HcaloryFrameKind.pushed,
+          dataPoint: HcaloryDataPoint.status,
+          content: [
+            for (var i = 0; i < length; i++) i < 30 ? content[i] : 0x00,
+          ],
+        );
+        expect(HcaloryStatus.tryParse(frame), isNull, reason: '$length');
+      }
+    });
+  });
+
+  // No fault, no negative temperature and no carbon monoxide reading has
+  // been captured. These cases come from the open-source projects named in
+  // docs/protocols/hcalory.md. Each frame here is a real captured frame
+  // with the bytes in question changed and the checksum put right.
+  group('from sources only, no capture', () {
+    final real = statusHex(heating25C);
+
+    test('a state byte with a high half of f is a fault, with the code in '
+        'byte 22', () {
+      final status = statusOf(withByte(real, {20: 0xF0, 22: 0x03}));
+      expect(status.run, HcaloryRun.fault);
+      final state = status.toHeaterState();
+      expect(state.phase, RunPhase.fault);
+      expect(state.rawPhase, 0xF0);
+      expect(
+        state.error,
+        const HeaterError(
+          category: HeaterErrorCategory.overheat,
+          rawCode: 3,
+          displayCode: 'E03',
+        ),
+      );
+      // Byte 22 is the code, not a target.
+      expect(state.targetTemperature, isNull);
+      expect(state.heatingMode, isNull);
+      expect(state.cabinTemperature, 19);
+    });
+
+    test('a state byte of ff is a fault too', () {
+      final state = statusOf(withByte(real, {20: 0xFF, 21: 0x00, 22: 0x01}))
+          .toHeaterState();
+      expect(state.phase, RunPhase.fault);
+      expect(state.error?.category, HeaterErrorCategory.ignitionFailure);
+      expect(state.error?.displayCode, 'E01');
+    });
+
+    test('a fault with a code outside the table is still a fault', () {
+      final state = statusOf(withByte(real, {20: 0xF0, 22: 0x2A}))
+          .toHeaterState();
+      expect(state.phase, RunPhase.fault);
+      expect(
+        state.error,
+        const HeaterError(
+          category: HeaterErrorCategory.unknown,
+          rawCode: 42,
+          displayCode: 'E42',
+        ),
+      );
+    });
+
+    test('mode 08 is a fault with no code', () {
+      final status = statusOf(withByte(real, {20: 0x00, 21: 0x08, 22: 0x00}));
+      expect(status.mode, HcaloryMode.ignitionFailed);
+      final state = status.toHeaterState();
+      expect(state.phase, RunPhase.fault);
+      expect(state.error, isNull);
+      expect(state.heatingMode, isNull);
+    });
+
+    test('a sign byte of 01 makes a temperature negative', () {
+      // Body -12.0, cabin -5.0.
+      final status = statusOf(
+        withByte(real, {26: 0x01, 27: 0x00, 28: 0x78, 29: 0x01, 31: 0x32}),
+      );
+      expect(status.bodyTemperature, -12.0);
+      expect(status.cabinTemperature, -5.0);
+      expect(status.toHeaterState().cabinTemperature, -5.0);
+    });
+
+    test('a negative Fahrenheit reading converts to Celsius', () {
+      // Cabin -4.0 °F is -20.0 °C.
+      final state = statusOf(
+        withByte(real, {29: 0x01, 30: 0x00, 31: 0x28, 37: 0x01}),
+      ).toHeaterState();
+      expect(state.cabinTemperature, -20.0);
+    });
+
+    test('a carbon monoxide word other than ffff is a reading', () {
+      final status = statusOf(withByte(real, {12: 0x00, 13: 0x23}));
+      expect(status.carbonMonoxide, 35);
+      expect(status.toHeaterState().carbonMonoxide, 35);
+    });
+  });
+
+  // Values the heater never sent. The parser must not call them a phase it
+  // knows.
+  group('values never seen, no capture', () {
+    final real = statusHex(heating25C);
+
+    test('a state byte with an unknown bit set is an unknown phase', () {
+      for (final state in [0x88, 0x90, 0xA5, 0x48, 0xD1]) {
+        final status = statusOf(withByte(real, {20: state}));
+        expect(status.run, HcaloryRun.unknown, reason: '$state');
+        expect(status.toHeaterState().phase, RunPhase.unknown);
+        expect(status.toHeaterState().rawPhase, state);
+      }
+    });
+
+    test('something running with no phase bit is an unknown phase', () {
+      final status = statusOf(withByte(real, {20: 0x01}));
+      expect(status.run, HcaloryRun.unknown);
+      expect(status.toHeaterState().phase, RunPhase.unknown);
+    });
+
+    test('an unknown mode byte reports no mode, level or target', () {
+      final status = statusOf(withByte(real, {21: 0x05}));
+      expect(status.mode, HcaloryMode.unknown);
+      final state = status.toHeaterState();
+      expect(state.phase, RunPhase.running);
+      expect(state.heatingMode, isNull);
+      expect(state.heatingLevel, isNull);
+      expect(state.targetTemperature, isNull);
+      expect(state.fanLevel, isNull);
+    });
+
+    test('an auto start-stop byte other than 01 or 02 is not known', () {
+      expect(statusOf(withByte(real, {23: 0x00})).autoStartStop, isNull);
+    });
+
+    test('off with auto start-stop on and no target is off', () {
+      final off = statusHex(offAfterManualStop);
+      final state = statusOf(withByte(off, {23: 0x01})).toHeaterState();
+      expect(state.phase, RunPhase.off);
+    });
+
+    test('a target kept with auto start-stop off is off, not standby', () {
+      final standby = statusHex(standbyAfterAutoStop);
+      final state = statusOf(withByte(standby, {23: 0x02})).toHeaterState();
+      expect(state.phase, RunPhase.off);
+      expect(state.targetTemperature, 22);
+    });
+  });
+
+  group('the Hcalory error table', () {
+    test('maps each of its eleven codes', () {
+      const expected = {
+        1: HeaterErrorCategory.ignitionFailure,
+        2: HeaterErrorCategory.flameOut,
+        3: HeaterErrorCategory.overheat,
+        4: HeaterErrorCategory.fan,
+        5: HeaterErrorCategory.fuelPump,
+        6: HeaterErrorCategory.sensor,
+        7: HeaterErrorCategory.voltageLow,
+        8: HeaterErrorCategory.voltageHigh,
+        9: HeaterErrorCategory.communication,
+        10: HeaterErrorCategory.carbonMonoxide,
+        11: HeaterErrorCategory.carbonMonoxide,
+      };
+      expected.forEach((code, category) {
+        final error = hcaloryError(code);
+        expect(error.category, category, reason: '$code');
+        expect(error.rawCode, code);
+        expect(error.displayCode, 'E${code.toString().padLeft(2, '0')}');
+        expect(error.vendorLabel, isNull);
+      });
+    });
+
+    test('is not the Vevor-style table: 8 is high voltage here', () {
+      expect(hcaloryError(8).category, HeaterErrorCategory.voltageHigh);
+      expect(hcaloryError(1).category, HeaterErrorCategory.ignitionFailure);
+    });
+
+    test('gives a code outside the table the unknown category', () {
+      for (final code in [0, 12, 255]) {
+        expect(hcaloryError(code).category, HeaterErrorCategory.unknown);
+        expect(hcaloryError(code).rawCode, code);
+      }
+      expect(hcaloryError(0).displayCode, 'E00');
+      expect(hcaloryError(255).displayCode, 'E255');
+    });
+  });
+}
