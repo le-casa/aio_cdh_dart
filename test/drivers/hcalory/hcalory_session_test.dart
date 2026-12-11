@@ -158,6 +158,29 @@ void main() {
       });
     });
 
+    test('with no PIN given it signs in with the default, the PIN the '
+        'captured heater takes', () {
+      fakeAsync((async) {
+        final transport = FakeTransport();
+        final session = HcalorySession(transport);
+        async.flushMicrotasks();
+        expect(HcalorySession.defaultPin, '0000');
+        expect(transport.writes, [pinFrame]);
+        session.close();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('the captured PIN reply says the PIN was accepted', () {
+      withSession((rig) {
+        expect(rig.session.pinAccepted, isFalse);
+        rig.heaterSends(pinAccepted);
+        expect(rig.session.pinAccepted, isTrue);
+        rig.heaterSends(statusHex(heating25C));
+        expect(rig.session.pinAccepted, isTrue);
+      });
+    });
+
     test('another PIN is sent digit by digit', () {
       withSession((rig) {
         expect(
@@ -413,6 +436,7 @@ void main() {
       withSession((rig) {
         rig.heaterSends(statusHex(heating25C));
         expect(rig.session.link, HeaterLink.connected);
+        expect(rig.session.pinAccepted, isFalse);
       });
     });
   });
@@ -440,6 +464,8 @@ void main() {
         expect(rig.session.link, HeaterLink.connecting);
         rig.async.elapse(const Duration(milliseconds: 1));
         expectLost(rig, HcaloryLinkLoss.noStatus);
+        // The PIN was taken, so this silence is not about the PIN.
+        expect(rig.session.pinAccepted, isTrue);
         expect(rig.session.state.phase, RunPhase.unknown);
         expect(rig.links, [HeaterLink.lost]);
       });
@@ -497,6 +523,28 @@ void main() {
         rig.transport.drop();
         rig.async.flushMicrotasks();
         expectLost(rig, HcaloryLinkLoss.transportClosed);
+        // Nothing says whether the PIN was the reason.
+        expect(rig.session.pinAccepted, isFalse);
+        expect(rig.session.status, isNull);
+      });
+    });
+
+    test('silence after the PIN, with no reply at all', () {
+      withSession((rig) {
+        rig.async.elapse(const Duration(seconds: 10));
+        expectLost(rig, HcaloryLinkLoss.noStatus);
+        expect(rig.session.pinAccepted, isFalse);
+      });
+    });
+
+    test('the connection drops after the PIN was accepted, before the '
+        'first status frame', () {
+      withSession((rig) {
+        rig.heaterSends(pinAccepted);
+        rig.transport.drop();
+        rig.async.flushMicrotasks();
+        expectLost(rig, HcaloryLinkLoss.transportClosed);
+        expect(rig.session.pinAccepted, isTrue);
       });
     });
 
@@ -513,6 +561,7 @@ void main() {
         // been captured: this is that reply with its last content byte 00.
         rig.heaterSends(withByte(pinAccepted, {17: 0x00}));
         expectLost(rig, HcaloryLinkLoss.pinRefused);
+        expect(rig.session.pinAccepted, isFalse);
       });
     });
 
