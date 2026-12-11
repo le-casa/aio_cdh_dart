@@ -57,7 +57,9 @@ Capture, direct and snoop, 2026-12-08.
   was dropped by the heater after about 3.5 s (direct, seen twice).
 - The PIN is one frame, data point `0C`: `01` then the four digits. This
   heater takes `0000`. Only `0000` has been sent here; [1] sends one byte
-  per digit.
+  per digit. Whether every heater of this family arrives with `0000` has
+  not been checked and no source says: [1] builds its PIN frame with 1234
+  unless told otherwise.
 
   ```
   00 02 00 01 00 01 00 0a | 0c 00 00 05 | 01 00 00 00 00 | 12
@@ -600,7 +602,8 @@ seen from this heater.
   once; whether the flag can be on in gear mode is not known.
 - **A fault.** None has been captured, so the fault state, the fault code
   and the app's `errorCode` are unplaced.
-- **Wrong PIN.** Behaviour with a refused PIN has not been tested.
+- **Wrong PIN.** Behaviour with a refused PIN has not been tested: whether
+  the heater answers it, with what, and how soon it drops the link.
 - **Weekdays.** The clock message has been seen on a Tuesday and a
   Wednesday only. Sunday as `07` rests on [1].
 - **Settings outside their mode.** What a level command does in
@@ -658,6 +661,22 @@ when no status frame comes for 10 s, or when the connection closes. It
 does not send the unit query, button `00` or the timer read that the
 maker's app sends on connecting: the direct capture held a link and
 received status with the PIN and the clock message alone.
+
+**The PIN to try first.** `HcalorySession.defaultPin` is `0000`, the PIN
+the captured heater takes (capture, direct and snoop). It is what an app
+tries before it asks for a PIN, not a fact about every heater.
+
+**What the driver can tell about a PIN that is not taken.**
+
+| What the driver sees | What it reports | How sure |
+| --- | --- | --- |
+| A PIN reply ending in `01` | `pinAccepted` is true | Capture, direct and snoop. A link lost after this was not lost over the PIN. |
+| A PIN reply ending in anything else | lost, `pinRefused` | Source [1] only. No refusal has been captured, so whether a heater answers a wrong PIN at all is not known. |
+| The connection closes before any PIN reply or status frame | lost, `transportClosed`, `pinAccepted` false | Not known which. A heater that ignores a wrong PIN may look like this, as a link with no PIN did after about 3.5 s (capture, direct); so does a heater that went out of range while signing in. |
+| No reply and no status frame for 10 s | lost, `noStatus`, `pinAccepted` false | Not known which, as above. |
+
+An app that counts PIN attempts should count the last two as attempts
+too: the PIN was sent, and nothing says it was taken.
 
 **Not in the driver.** Timers, the altitude offset, the unit query, and the
 buttons for auto start-stop, plateau mode and units have no command in the

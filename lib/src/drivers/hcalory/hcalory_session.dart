@@ -96,7 +96,7 @@ enum HcaloryLinkLoss {
 final class HcalorySession implements HeaterSession {
   /// Opens a session over [transport] and starts signing in.
   ///
-  /// [pin] is the heater's four-digit PIN; the factory value is `0000`.
+  /// [pin] is the heater's four-digit PIN, [defaultPin] unless given.
   /// [now] gives the time the clock message carries, the device's local
   /// time by default. The timers are plain [Timer]s, so a test can run
   /// them with `package:fake_async`.
@@ -105,7 +105,7 @@ final class HcalorySession implements HeaterSession {
   /// is not positive.
   HcalorySession(
     ByteTransport transport, {
-    String pin = '0000',
+    String pin = defaultPin,
     this.description = const HeaterDescription(
       family: 'hcalory',
       displayName: 'Hcalory heater',
@@ -130,6 +130,16 @@ final class HcalorySession implements HeaterSession {
     _clockTimer = Timer.periodic(clockInterval, (_) => _sendClock());
     _watchdog = Timer(connectTimeout, () => _lose(HcaloryLinkLoss.noStatus));
   }
+
+  /// The PIN to try before asking for one: `0000`.
+  ///
+  /// Capture, direct and snoop, 2026-12-08: the one heater captured takes
+  /// it, and it is the only PIN that has been sent to a heater. That every
+  /// heater of this family arrives with the same PIN has not been checked,
+  /// and no source says so: Spettacolo83/homeassistant-diesel-heater builds
+  /// its PIN frame with 1234 unless told otherwise. So it is a first try,
+  /// not a promise: when it is not taken, ask the owner.
+  static const String defaultPin = '0000';
 
   /// What this driver can ask an Hcalory heater to do.
   ///
@@ -185,6 +195,7 @@ final class HcalorySession implements HeaterSession {
   HcaloryStatus? _status;
   HeaterLink _link = HeaterLink.connecting;
   HcaloryLinkLoss? _linkLoss;
+  bool _pinAccepted = false;
   int _rejectedFrames = 0;
   Future<void>? _closing;
 
@@ -199,6 +210,28 @@ final class HcalorySession implements HeaterSession {
 
   /// Why the link was lost, or null while [link] is not [HeaterLink.lost].
   HcaloryLinkLoss? get linkLoss => _linkLoss;
+
+  /// Whether the heater has answered the PIN with "accepted": a reply whose
+  /// last content byte is `01`.
+  ///
+  /// Capture, direct and snoop, 2026-12-08: that reply came 125 to 150 ms
+  /// after the PIN `0000`, each time it was sent.
+  ///
+  /// It tells a link that was lost over the PIN from one that was lost for
+  /// another reason, as far as that can be told:
+  ///
+  /// - true, and the link is lost: the PIN was not the reason.
+  /// - [linkLoss] is [HcaloryLinkLoss.pinRefused]: the heater answered the
+  ///   PIN with something else. Source only, see there.
+  /// - false, and the link was lost as [HcaloryLinkLoss.transportClosed] or
+  ///   [HcaloryLinkLoss.noStatus] before the first status frame: not known.
+  ///   A heater that ignores a wrong PIN may drop the link as the capture
+  ///   showed it drop one with no PIN at all, after about 3.5 s, and a
+  ///   heater that went out of range while signing in looks the same from
+  ///   here. What a heater does with a wrong PIN has not been captured.
+  ///
+  /// It stays false on a link that came up without the reply being seen.
+  bool get pinAccepted => _pinAccepted;
 
   /// The latest known state.
   ///
@@ -361,7 +394,9 @@ final class HcalorySession implements HeaterSession {
       // The reply repeats the five content bytes sent and adds one: 01 when
       // the PIN was accepted.
       final content = frame.content;
-      if (content.length != 6 || content[5] != 0x01) {
+      if (content.length == 6 && content[5] == 0x01) {
+        _pinAccepted = true;
+      } else {
         _lose(HcaloryLinkLoss.pinRefused);
       }
       return;

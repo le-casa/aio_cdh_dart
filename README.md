@@ -145,7 +145,7 @@ bool looksLikeHcalory(List<String> serviceUuids, String? localName) =>
 /// `HcaloryGatt.service` in its own `ByteTransport`.
 Future<void> useHeater(ByteTransport transport) async {
   // Signs in with the PIN and starts holding the link.
-  final heater = HcalorySession(transport, pin: '0000');
+  final heater = HcalorySession(transport, pin: HcalorySession.defaultPin);
 
   heater.linkChanges.listen((link) {
     if (link == HeaterLink.lost) {
