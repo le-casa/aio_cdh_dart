@@ -12,8 +12,10 @@ Every fact below says how it was checked and when.
 | **direct** | Captures taken from a computer talking to the heater, 2026-12-08, 16:21 to 16:57. A scan, then two connections with nothing written, one with only the PIN, one with the PIN and a clock message every 5 s. |
 | **snoop** | The phone's Bluetooth snoop log while the maker's app was connected and used: one connection from 2026-12-08 18:40 to 2026-12-09 10:31. 51,442 frames, 32,271 of them status frames. Every frame passes the checksum rule below. |
 | **app log** | The maker's app's own log, 2026-12-08 18:13 to 20:27. It prints each frame it receives and how it decodes it, so it gives the app's name and value for each field. |
+| **fault snoop** | The phone's Bluetooth snoop log while Le'Fuego, which uses the driver in this library, was connected: 2026-12-10 16:08 to 17:14 with the heater running, then 2026-12-11 07:38 to 16:36 with the heater in a fault that its controller showed as E08. 21,668 status frames from 12-10 16:16 on, 18,940 of them in the fault. Every status frame passes the checksum rule below. |
 | **[1]** | [Spettacolo83/homeassistant-diesel-heater](https://github.com/Spettacolo83/homeassistant-diesel-heater) (MIT), commit `abd04f7e`, `diesel_heater_ble/src/diesel_heater_ble/protocol.py` and `const.py`. |
 | **[2]** | [JC-Conner/hcalory-ble](https://github.com/JC-Conner/hcalory-ble) (MIT), commit `7e045400`, `README.md` and `custom_components/hcalory_ble/hcalory_client/heater.py`. Same protocol; it calls the model HBH1S / HBH-3. |
+| **manual** | Hcalory's product manual for the M98 heater, 2022, section 7, "Description of LCD E code display". Another model than this heater; used for what the fault codes mean. The link is in `README.md` in this folder. |
 
 The raw logs are not in this repository. The example frames quoted here
 are real, and are kept with their decoded values in
@@ -160,17 +162,17 @@ ff ff 01 f4 00 00 00 00 85 01 19 01 00 fa 00 01 7c 00 00 be
 | 14-15 | CO shut-down limit, ppm | `01 f4` = 500 | `shutdownCoPpm` | App log. Never changed. |
 | 16 | A "highland gear" | `00` | `highlandGear` | App log for the name. `00` in every frame; meaning unknown. |
 | 17-19 | Unknown | `00 00 00` | | `00` in every frame. |
-| 20 | State bits | `85` | `deviceStateHex` | See "State byte". |
-| 21 | Mode | `01` | `deviceState` | See "Mode and byte 22". |
-| 22 | Target or level | `19` = 25 | `tempOrGear` | See "Mode and byte 22". |
+| 20 | State bits; `ff` in a fault | `85` | `deviceStateHex` | See "State byte" and "A fault". |
+| 21 | Mode; the fault code in a fault | `01` | `deviceState` | See "Mode and byte 22" and "A fault". |
+| 22 | Target or level; `00` in a fault | `19` = 25 | `tempOrGear` | See "Mode and byte 22" and "A fault". |
 | 23 | Auto start-stop | `01` = on | `isAutomaticStartStop` | App log: `01` true, `02` false. Snoop: button `05` flipped it. |
 | 24-25 | Supply voltage ×10 | `00 fa` = 25.0 V | `voltage` | App log. Seen: 24.0, 25.0, 26.0. The owner's system is 24 V. |
 | 26 | Sign of body temperature | `00` | | `00` in every frame. [1] reads `01` as negative. |
-| 27-28 | Body temperature ×10 | `01 7c` = 38.0 | `shellTemp` | App log. 22.0 to 240.0 °C seen. In the unit of byte 37. |
+| 27-28 | Body temperature ×10 | `01 7c` = 38.0 | `shellTemp` | App log. 22.0 to 240.0 °C seen, and 10.0 with the heater cold in the fault of 2026-12-11. In the unit of byte 37. |
 | 29 | Sign of cabin temperature | `00` | | `00` in every frame. [1] reads `01` as negative. |
-| 30-31 | Cabin temperature ×10 | `00 be` = 19.0 | `ambientTemp` | App log. 18.0 to 38.0 °C seen. In the unit of byte 37. |
+| 30-31 | Cabin temperature ×10 | `00 be` = 19.0 | `ambientTemp` | App log. 18.0 to 38.0 °C seen, and up to 43.0 on 2026-12-11. In the unit of byte 37. |
 | 32 | Sign of altitude | `00` | | `00` in every frame. Taken to be a sign byte by its place. |
-| 33-34 | Altitude ×10 | `25 e4` = 970.0 m | `altitude` | App log. 940.0 to 970.0 m through the night; 3149.6 or 3182.4 in feet. In the unit of byte 38. |
+| 33-34 | Altitude ×10 | `25 e4` = 970.0 m | `altitude` | App log. 940.0 to 970.0 m through the night; 3149.6 or 3182.4 in feet. 1010.0 to 1100.0 m on 2026-12-10 and 12-11. In the unit of byte 38. |
 | 35 | A "scene id" | `00` | `sceneId` | App log for the name. `00` in every frame. |
 | 36 | Plateau mode | `01` = on | `isHighlandMode` | App log: `01` true, `00` false. Snoop: button `09` flipped it. |
 | 37 | Temperature unit | `00` = °C | `temperatureUnit` | App log: `00` Celsius, `01` Fahrenheit. Hardware, 2026-12-08: the owner confirmed the controller was in Fahrenheit when it read `01`. |
@@ -183,8 +185,11 @@ Every temperature seen ended in a whole degree (last digit 0), and so did
 every voltage, so the ×10 scale rests on the app log's own decoding.
 
 The app's log also prints `errorCode`, `cleanOutModeIsRunning` and
-`isTurnOnCoWarning`. No fault happened and the last two never changed, so
-which bytes they come from is not known.
+`isTurnOnCoWarning`. The last two never changed, so which bytes they come
+from is not known. `errorCode` was empty in every frame of that log, in
+which no fault happened; the maker's app was not connected during the
+fault of 2026-12-11, so what it prints for one has not been seen. See "A
+fault" for where the code was on the wire.
 
 ### State byte (20)
 
@@ -206,6 +211,7 @@ alone is heating, bit 6 set alone is shutting down, both set is fan only.
 | `43` | shutting down | glow plug, fan | next 51 to 52 s |
 | `41` | shutting down | fan | until the body reads 50.0 °C |
 | `c1` | fan only | fan | fan only (direct, 2026-12-08) |
+| `ff` | fault | not read as parts, see "A fault" | every frame of the fault of 2026-12-11 (fault snoop) |
 
 The app's log calls `80` to `87` "starting" (`heatingIsStarting`) except
 `85`, and every `4x` value "stopping" (`heatingIsStopping`). Example,
@@ -225,6 +231,7 @@ ff ff 01 f4 00 00 00 00 83 01 16 01 01 04 00 01 7c 00 00 b4
 | `01` | temperature | target, in the unit of byte 37 | Snoop: followed every set-temperature command. App log name `HEATING_TEMPERATURE_AUTOMATIC`. |
 | `02` | gear (level) | level 1 to 10 | Snoop: followed every set-level command. App log name `HEATING_MANUAL_SHIFT_GEAR`. |
 | `03` | fan only | fan level 1 to 10 | Direct, 2026-12-08: followed presses on the heater's controller, 5 up to 10 and down to 2. |
+| `08`, with state `ff` | not a mode: the fault code | `00` | Fault snoop, 2026-12-11, while the controller showed E08. See "A fault". |
 
 Targets seen: 0 to 40 in Celsius and 32 to 104 in Fahrenheit, which are
 the same range (snoop and app log, 2026-12-08). [1] uses the same limits.
@@ -244,6 +251,79 @@ Example, fan only at level 5, Fahrenheit (direct, 2026-12-08 16:55:29):
 ff ff 01 f4 00 00 00 00 c1 03 05 02 01 04 00 03 5c 00 02 b2
 00 7c 50 00 01 01 01 00 00 00 | c6
 ```
+
+### A fault
+
+Hardware and capture (fault snoop), 2026-12-11. The heater was in a fault
+and its controller showed E08. One fault and one code have been seen, on
+one heater.
+
+Every one of the 18,940 status frames from 07:38:55 to 16:36:50 had the
+same three bytes: state `ff`, byte 21 `08`, byte 22 `00`. The first of
+them:
+
+```
+00 01 00 01 00 01 00 23 | 03 00 00 1e |
+ff ff 01 f4 00 00 00 00 ff 08 00 02 00 fa 00 00 64 00 01 04
+00 2a 30 00 01 00 00 00 00 00 | db
+```
+
+- **The state byte is `ff`.** [2] says the same. No other value with a
+  high half of `f` was seen.
+- **The code is in byte 21.** `08` there is the only byte in the frame
+  that holds the 8 the controller showed, and it is a value byte 21 never
+  had outside the fault. That a different fault puts its own number in
+  the same byte is taken from this one case.
+- **Byte 22 is `00`, not the code.** The heater had last been seen running
+  in gear mode at level 1; that level was not kept. [1] reads the code
+  from byte 22, which would give 0 here.
+- **The low bits of `ff` are not parts running.** Read as bits they would
+  say fan, glow plug and pump are all on. The body read 10.0 °C in the
+  first frame and 10 to 24 °C through the nine hours.
+- **Nothing else in the frame marks the fault.** Compared with the 5,298
+  normal frames in the same logs, only bytes 20 and 21 hold values not
+  seen before; the other bytes that differ are readings. Bytes 12 to 19,
+  23 and 35 to 41 were as on other days (auto start-stop off, plateau
+  mode on, Celsius, metres).
+- **The readings keep working.** The supply read 25.0 V in every frame.
+  The body went from 10.0 to 24.0 °C and ended at 22.0, the cabin moved
+  between 20.0 and 43.0 °C, and the altitude read 1080.0 to 1100.0 m.
+- **Frames come once a second**, as in standby: of the 18,937 intervals
+  within a connection, 17,546 were 1 s and 1,391 were 2 s.
+- **The fault holds.** It was there in the first frame of each of three
+  connections (07:38:55, 09:29:38, 16:25:04) and in the last frame
+  captured, 8 h 58 min after the first. Only the PIN and the clock
+  message were sent in that time, so what clears it is not known.
+
+What led to it was not captured. The timeline, from the two logs:
+
+| When | What was seen |
+| --- | --- |
+| 2026-12-10 16:08:11 | State `00`, mode `00`: off. |
+| 16:08:35 | Button `02` sent; state `80` 0.3 s later, in gear mode. Then `81` and `83`. The log ends at 16:08:48. |
+| 16:16:35 | A new connection: `85`, gear mode, level 3. |
+| 16:58:51 | Level set to 2, then 1. Still `85`. |
+| 17:14:34 | Last frame before the fault: `85`, gear mode, level 1, body 230.0 °C, supply 26.0 V. The phone closed the link a second later. |
+| 2026-12-11 07:38:55 | First frame of the next connection, 14 h 24 min later: `ff`, `08`, body 10.0 °C. |
+
+So the fault began at some point in those 14 hours, long enough before
+07:38 for the body to be cold, and the states it passed through are not
+known. This was also the first time button `02` was seen in a capture;
+the command tables further down have not been brought up to date with
+it.
+
+What E08 means: a flame-out. The manual calls E-08 "Extinguished" and
+lists running out of fuel, a pump fault, air in the fuel line and a
+blocked intake or exhaust as causes, and the heater's owner reads this
+fault the same way (hardware, 2026-12-11). That fits what was captured:
+the heater was last seen burning and was cold when next seen. [2] names
+byte 21 at `08` "ignition failed", which is close. [1] calls code 8 high
+voltage, a name it keeps from older code and says the maker's app does
+not establish; the capture does not support it: the supply read 26.0 V
+in the last frame before the fault and 25.0 V in every frame of it,
+inside the 24.0 to 26.0 V seen on other days. There is no frame from the
+time the fault began, so which of the manual's causes it was is not
+known.
 
 **No byte reports the burn level in temperature mode.** While heating in
 temperature mode the only bytes that changed all night were 22 to 25, 27
@@ -277,6 +357,7 @@ follows the mode, not whether the burner is lit:
 | `01` temperature, including start-up | 2.0 s |
 | `02` gear | 1.0 s |
 | `03` fan only | about 1.0 s |
+| `08` in a fault | 1.0 s (fault snoop, 2026-12-11) |
 
 In temperature mode a frame was sometimes missed (797 gaps of 4 s among
 23,009). In fan only an extra frame came within 0.2 s of a level change.
@@ -319,8 +400,11 @@ the status frames that followed.
 Button `05` sent in gear mode changed nothing: byte 23 stayed `02` (seen
 once, 2026-12-08 19:06:25).
 
-The on button was never sent in a capture: the one start seen was an
-auto restart. See "From the open-source projects".
+The on button was not sent in the captures of 2026-12-08 and 12-09: the
+one start seen then was an auto restart. It was sent once on 2026-12-10,
+and the heater started; see the timeline in "A fault". This table and
+"From the open-source projects" have not been brought up to date with
+that.
 
 ```
 00 02 00 01 00 01 00 0e | 04 00 00 09 | 00 00 00 00 00 00 00 00 01 | 0e
@@ -453,6 +537,10 @@ when it read 50.0 °C.
 whole 126 s capture. How it is entered and left over Bluetooth has not
 been captured.
 
+**Into and out of a fault**: neither has been captured. The heater was
+seen at `85` and, 14 hours later, at `ff`, where it stayed for the nine
+hours captured (fault snoop, 2026-12-10 and 12-11). See "A fault".
+
 ## Behaviour notes
 
 - **An auto stop is a full shut-down.** With auto start-stop on, the
@@ -510,6 +598,8 @@ support on this heater. Other models may differ.
   `85` in a start, and an auto stop went `44`, `45`, `43`, `41`, `00`.
 - It treats byte 22 as absent when off or shutting down. Here it held the
   target through an auto stop and in the standby after it.
+- It reads the fault code from byte 22. Here byte 22 was `00` through the
+  fault of 2026-12-11 and byte 21 held the `08` the controller showed.
 - It reads byte 18 as an altitude mode that button `09` cycles through
   three values. Here byte 18 stayed `00` and button `09` flipped byte 36.
 - It names button `0D` an altitude query. Here `0D` set the height unit
@@ -530,6 +620,9 @@ support on this heater. Other models may differ.
   off button but not after an auto stop.
 - It names `85` "running" and `87` "heating". Here `87` came before `85`
   and `85` was the steady state.
+- It names byte 21 at `08` "ignition failed". Here that value came with
+  state `ff` in a fault the controller showed as E08; whether ignition
+  had failed is not known.
 - It says the heater closes the connection after every response. Here one
   connection lasted 15 h 51 min.
 - It describes data point `0A` as a status query with a sequence number.
@@ -558,12 +651,11 @@ seen from this heater.
 | Button `02` turns the heater on. | [1], [2] |
 | Button `03` steps the value up, `04` steps it down. | [2] |
 | Button `08` starts fan only. | [2]; [1] lists it as unverified |
-| State byte `ff` means a fault. | [2] |
-| A high half of `f` in the state byte means a fault, with the fault code in byte 22. | [1] |
-| Mode `08` means ignition failed. | [2] |
+| A state byte with a high half of `f` other than `ff` means a fault. `ff` itself is confirmed, see "A fault". | [1] |
+| Byte 21 at `08` means ignition failed. Seen only as the code of the fault of 2026-12-11, whose cause is not known; never seen under a state byte other than `ff`. | [2] |
 | Data point `14` reads run time and fuel used for the session. | [1] |
 | An older module type uses service `0xFFF0`, with `0xFFF2` to write and `0xFFF1` to notify. | [1], [2] |
-| Fault codes 1 to 11: see `README.md` in this folder. [1] says the maker's app establishes the codes E01 to E11 but not what each means. | [1] |
+| Fault code 11 is a carbon monoxide alarm. Codes 1 to 10 are from the manual, see `README.md` in this folder; [1] has other names for them, which it says the maker's app does not establish. Code 8 has been seen, as E08 on the controller (2026-12-11); the other ten have not. | [1] |
 | The weekday in the clock message is 1 for Monday up to 7 for Sunday. Tuesday and Wednesday are confirmed by capture. | [1] |
 | A PIN other than `0000` is sent as one byte per digit, and the last byte of the reply is 1 when it is accepted. | [1] |
 | There are nine module variants, told apart by the first two bytes of the manufacturer data. | [1] |
@@ -580,7 +672,9 @@ seen from this heater.
 
 - **Fan only.** The command that starts it, the command that sets its
   level, and how it is left.
-- **Turning on.** Button `02` has not been sent here.
+- **Turning on.** Button `02` was sent once, on 2026-12-10, and the heater
+  started (see "A fault"). It has not been worked into the command tables
+  or the driver's notes yet.
 - **Timers.** Which bit of the repeat byte is which weekday (`23` was
   seen for one timer, `00` for another); whether a timer fires with no
   phone connected; what the extra slot in the reply is; whether the list
@@ -600,8 +694,13 @@ seen from this heater.
   lowering it) and one restart (cabin 4 below) have been seen.
 - **Gear mode and auto start-stop.** Button `05` was ignored in gear mode
   once; whether the flag can be on in gear mode is not known.
-- **A fault.** None has been captured, so the fault state, the fault code
-  and the app's `errorCode` are unplaced.
+- **A fault.** One has been captured, already under way (2026-12-11, E08).
+  Still not known: the states a heater passes through on the way into a
+  fault; what clears one (the off button, the on button, the controller,
+  or cutting the power); whether every fault uses state `ff`; whether
+  other faults put their number in byte 21 as this one did; whether byte
+  22 is ever anything but `00` in a fault; and what the maker's app
+  shows as `errorCode`.
 - **Wrong PIN.** Behaviour with a refused PIN has not been tested: whether
   the heater answers it, with what, and how soon it drops the link.
 - **Weekdays.** The clock message has been seen on a Tuesday and a
@@ -614,8 +713,10 @@ seen from this heater.
 ## The driver in this library
 
 `lib/src/drivers/hcalory/`, written from this file and tested against the
-frames in `test/vectors/hcalory/`. As of 2026-12-09 it has not been run
-against a heater. This section says which facts above each part rests on.
+frames in `test/vectors/hcalory/`. Le'Fuego has run it against the heater
+since 2026-12-09, and the fault snoop is a capture of it doing so; apart
+from the fault, what those runs showed has not been written up here. This
+section says which facts above each part rests on.
 
 **Run phase.** From the state byte, with the mode byte for the two cases
 it decides:
@@ -629,14 +730,26 @@ it decides:
 | `85` (heating, pump on, glow plug off) | running | Capture. |
 | `41` to `45` | cooling down | Capture. |
 | `c1` | ventilating | Capture. |
-| high half `f` | fault, code from byte 22 | Source [1] only. |
-| any, with mode `08` | fault, no code | Source [2] only. |
+| `ff` | fault, code from byte 21 | Hardware and capture, 2026-12-11, for code 8 shown as E08. That another fault's number is in the same byte is taken from that one. |
+| any other value with a high half of `f` | fault, code from byte 21 | Source [1] for the fault; never seen. |
+| high half `f`, with byte 21 at `00` | fault, no code | Never seen. The driver gives no code and does not make one from byte 22. |
+| any other, with byte 21 at `08` | fault, no code | Source [2] only. |
 | anything else | unknown | Never seen. |
 
 Byte 22 becomes the target in temperature mode (and in standby when it is
 not 0), the level in gear mode and the fan level in fan only. Temperatures
 are converted to Celsius and altitude to metres when the frame is in
 Fahrenheit or feet.
+
+**In a fault** the driver reports the phase as a fault and the error with
+its code, written `E` and two digits as the controller showed it. It
+reports no mode, level, target or fan level, since byte 21 holds the code
+and byte 22 was `00`, and it reports the fan, glow plug and pump as not
+running. Temperatures, voltage and altitude are read as usual. Until
+2026-12-11 it took the code from byte 22, following [1], and so gave 0
+for this fault. The kind of fault it attaches to each code is from the
+table in `README.md`: the maker's manual for another model, checked on
+this heater for code 8 only. An app should always show the code.
 
 **Commands.**
 
@@ -646,8 +759,8 @@ Fahrenheit or feet.
 | Set heating mode | button `06` or `07` | Capture | Only in temperature or gear mode. |
 | Set target temperature | data point `06`, in the heater's unit | Capture | Only in temperature mode. |
 | Set heating level | data point `07` | Capture | Only in gear mode. |
-| Start heating | button `02` | Source [1], [2]; **not confirmed on hardware** | When off, in standby or in a fault. |
-| Start fan only | button `08` | Source [2]; **not confirmed on hardware** | When off, in standby or in a fault. |
+| Start heating | button `02` | Source [1], [2]; **not confirmed on hardware** | When off, in standby or in a fault. What it does to a fault is not known. |
+| Start fan only | button `08` | Source [2]; **not confirmed on hardware** | When off, in standby or in a fault. What it does to a fault is not known. |
 | Set fan level | not sent | Nothing says how | Never; the driver reports no fan level range. |
 
 A setting is refused outside the mode a capture showed it working in,

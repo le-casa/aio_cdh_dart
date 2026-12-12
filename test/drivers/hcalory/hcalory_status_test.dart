@@ -20,6 +20,7 @@ const phaseOfState = {
   '43': RunPhase.coolingDown,
   '41': RunPhase.coolingDown,
   'C1': RunPhase.ventilating,
+  'FF': RunPhase.fault,
 };
 
 HcaloryStatus statusOf(String hex) {
@@ -54,6 +55,7 @@ void main() {
         expect(status.glowPlug, decoded['glowPlug'], reason: label);
         expect(status.fan, decoded['fan'], reason: label);
         expect(status.mode.name, decoded['mode'], reason: label);
+        expect(status.faultCode, decoded['faultCode'], reason: label);
         expect(status.setValue, decoded['setValue'], reason: label);
         expect(status.autoStartStop, decoded['autoStartStop'], reason: label);
         expect(status.voltage, decoded['voltage'], reason: label);
@@ -105,7 +107,10 @@ void main() {
           expect(state.phase, phaseOfState[stateByte], reason: label);
         }
         expect(state.rawPhase, int.parse(stateByte, radix: 16), reason: label);
-        expect(state.error, isNull, reason: label);
+        // Only the fault frames carry a code.
+        final code = decoded['faultCode'] as int?;
+        expect(state.error?.rawCode, code, reason: label);
+        expect(state.phase == RunPhase.fault, code != null, reason: label);
         expect(state.carbonMonoxide, isNull, reason: label);
       }
     });
@@ -144,6 +149,13 @@ void main() {
             );
             expect(state.heatingLevel, isNull, reason: label);
             expect(state.fanLevel, isNull, reason: label);
+          case 'fault':
+            // Byte 21 holds the code and byte 22 was 0: nothing is set.
+            expect(value, 0, reason: label);
+            expect(state.heatingMode, isNull, reason: label);
+            expect(state.targetTemperature, isNull, reason: label);
+            expect(state.heatingLevel, isNull, reason: label);
+            expect(state.fanLevel, isNull, reason: label);
           default:
             fail('$label: mode ${decoded['mode']}');
         }
@@ -175,8 +187,9 @@ void main() {
         final label = entry['label'] as String;
         final decoded = entry['decoded'] as Map<String, dynamic>;
         final state = statusOf(entry['hex'] as String).toHeaterState();
-        // The heater read 940 to 970 m all night; in feet it sent 3149.6
-        // or 3182.4, which are 960 and 970 m.
+        // The heater read 940 to 970 m through the night of 2026-12-08,
+        // and 1020 to 1100 m on 12-10 and 12-11; in feet it sent 3149.6 or
+        // 3182.4, which are 960 and 970 m.
         final metres = switch (decoded['altitude']) {
           3149.6 => 960,
           3182.4 => 970,
@@ -184,7 +197,7 @@ void main() {
           final other => fail('$label: altitude $other'),
         };
         expect(state.altitude, metres, reason: label);
-        expect(state.altitude, inInclusiveRange(940, 970), reason: label);
+        expect(state.altitude, inInclusiveRange(940, 1100), reason: label);
       }
     });
   });
@@ -341,6 +354,92 @@ void main() {
     });
   });
 
+  // Capture, 2026-12-11: the heater was in a fault that its controller
+  // showed as E08. Every frame of the 18,940 had state ff, byte 21 at 08
+  // and byte 22 at 00.
+  group('the captured fault, E08 on the controller', () {
+    test('is a fault with raw code 8, shown as E08', () {
+      for (final label in [faultE08, faultE08NineHoursOn]) {
+        final status = statusOf(statusHex(label));
+        expect(status.stateByte, 0xFF, reason: label);
+        expect(status.modeByte, 0x08, reason: label);
+        expect(status.setValue, 0, reason: label);
+        expect(status.run, HcaloryRun.fault, reason: label);
+        expect(status.mode, HcaloryMode.fault, reason: label);
+        expect(status.faultCode, 8, reason: label);
+
+        final state = status.toHeaterState();
+        expect(state.phase, RunPhase.fault, reason: label);
+        expect(state.rawPhase, 0xFF, reason: label);
+        expect(state.error, isNotNull, reason: label);
+        expect(state.error?.rawCode, 8, reason: label);
+        expect(state.error?.displayCode, 'E08', reason: label);
+      }
+    });
+
+    test('the first frame, in full: no mode, level or target, readings '
+        'as usual', () {
+      expect(
+        statusOf(statusHex(faultE08)).toHeaterState(),
+        HeaterState(
+          phase: RunPhase.fault,
+          rawPhase: 0xFF,
+          cabinTemperature: 26,
+          bodyTemperature: 10,
+          supplyVoltage: 25,
+          altitude: 1080,
+          error: hcaloryError(8),
+        ),
+      );
+    });
+
+    test('nine hours on it is the same fault, with the readings moved', () {
+      expect(
+        statusOf(statusHex(faultE08NineHoursOn)).toHeaterState(),
+        HeaterState(
+          phase: RunPhase.fault,
+          rawPhase: 0xFF,
+          cabinTemperature: 20,
+          bodyTemperature: 22,
+          supplyVoltage: 25,
+          altitude: 1100,
+          error: hcaloryError(8),
+        ),
+      );
+    });
+
+    test('the set bits of ff are not read as parts running', () {
+      final status = statusOf(statusHex(faultE08));
+      expect(status.fan, isFalse);
+      expect(status.glowPlug, isFalse);
+      expect(status.fuelPump, isFalse);
+    });
+
+    test('the code is not byte 22, which stayed at 0', () {
+      // The reading this driver had before the capture gave E00.
+      final status = statusOf(statusHex(faultE08));
+      expect(status.setValue, 0);
+      expect(status.error?.displayCode, isNot('E00'));
+    });
+
+    test('the last frame captured before it was heating in gear mode at '
+        'level 1', () {
+      expect(
+        statusOf(statusHex(gearLevel1BeforeFault)).toHeaterState(),
+        const HeaterState(
+          phase: RunPhase.running,
+          rawPhase: 0x85,
+          heatingMode: HeatingMode.level,
+          heatingLevel: 1,
+          cabinTemperature: 24,
+          bodyTemperature: 230,
+          supplyVoltage: 26,
+          altitude: 1020,
+        ),
+      );
+    });
+  });
+
   group('what is not a status frame', () {
     test('another data point is not parsed', () {
       expect(HcaloryStatus.tryParse(frameOf(replyHex(pinVector))), isNull);
@@ -371,45 +470,32 @@ void main() {
     });
   });
 
-  // No fault, no negative temperature and no carbon monoxide reading has
-  // been captured. These cases come from the open-source projects named in
-  // docs/protocols/hcalory.md. Each frame here is a real captured frame
-  // with the bytes in question changed and the checksum put right.
-  group('from sources only, no capture', () {
-    final real = statusHex(heating25C);
+  // One fault has been captured, with one code. These cases go past it:
+  // each frame is the captured fault frame with the bytes in question
+  // changed and the checksum put right. That another fault puts its number
+  // where this one put 08 is taken from the one capture.
+  group('a fault other than the one captured, no capture', () {
+    final fault = statusHex(faultE08);
 
-    test('a state byte with a high half of f is a fault, with the code in '
-        'byte 22', () {
-      final status = statusOf(withByte(real, {20: 0xF0, 22: 0x03}));
-      expect(status.run, HcaloryRun.fault);
-      final state = status.toHeaterState();
+    test('another number in byte 21 is that code', () {
+      final state = statusOf(withByte(fault, {21: 0x03})).toHeaterState();
       expect(state.phase, RunPhase.fault);
-      expect(state.rawPhase, 0xF0);
       expect(
         state.error,
         const HeaterError(
-          category: HeaterErrorCategory.overheat,
+          category: HeaterErrorCategory.glowPlug,
           rawCode: 3,
           displayCode: 'E03',
         ),
       );
-      // Byte 22 is the code, not a target.
-      expect(state.targetTemperature, isNull);
       expect(state.heatingMode, isNull);
-      expect(state.cabinTemperature, 19);
+      expect(state.heatingLevel, isNull);
+      expect(state.targetTemperature, isNull);
+      expect(state.fanLevel, isNull);
     });
 
-    test('a state byte of ff is a fault too', () {
-      final state = statusOf(withByte(real, {20: 0xFF, 21: 0x00, 22: 0x01}))
-          .toHeaterState();
-      expect(state.phase, RunPhase.fault);
-      expect(state.error?.category, HeaterErrorCategory.ignitionFailure);
-      expect(state.error?.displayCode, 'E01');
-    });
-
-    test('a fault with a code outside the table is still a fault', () {
-      final state = statusOf(withByte(real, {20: 0xF0, 22: 0x2A}))
-          .toHeaterState();
+    test('a code outside the table is still a fault', () {
+      final state = statusOf(withByte(fault, {21: 0x2A})).toHeaterState();
       expect(state.phase, RunPhase.fault);
       expect(
         state.error,
@@ -421,9 +507,67 @@ void main() {
       );
     });
 
-    test('mode 08 is a fault with no code', () {
+    test('a number that is also a mode is the code, not a mode', () {
+      for (final code in [0x01, 0x02, 0x03]) {
+        final status = statusOf(withByte(fault, {21: code, 22: 0x05}));
+        expect(status.mode, HcaloryMode.fault, reason: '$code');
+        final state = status.toHeaterState();
+        expect(state.error?.rawCode, code, reason: '$code');
+        expect(state.heatingMode, isNull, reason: '$code');
+        expect(state.heatingLevel, isNull, reason: '$code');
+        expect(state.targetTemperature, isNull, reason: '$code');
+        expect(state.fanLevel, isNull, reason: '$code');
+      }
+    });
+
+    test('byte 21 at 0 is a fault with no code, not E00', () {
+      final status = statusOf(withByte(fault, {21: 0x00}));
+      expect(status.mode, HcaloryMode.fault);
+      expect(status.faultCode, isNull);
+      final state = status.toHeaterState();
+      expect(state.phase, RunPhase.fault);
+      expect(state.error, isNull);
+    });
+
+    test('byte 22 is not read as the code, whatever it holds', () {
+      // Spettacolo83/homeassistant-diesel-heater reads the code from byte
+      // 22. On the captured heater it was 0 beside a code of 8.
+      final status = statusOf(withByte(fault, {22: 0x03}));
+      expect(status.faultCode, 8);
+      expect(status.toHeaterState().error?.displayCode, 'E08');
+      final none = statusOf(withByte(fault, {21: 0x00, 22: 0x03}));
+      expect(none.faultCode, isNull);
+      expect(none.toHeaterState().error, isNull);
+    });
+  });
+
+  // No negative temperature and no carbon monoxide reading has been
+  // captured, and the only fault state byte captured is ff. These cases
+  // come from the open-source projects named in docs/protocols/hcalory.md.
+  // Each frame here is a real captured frame with the bytes in question
+  // changed and the checksum put right.
+  group('from sources only, no capture', () {
+    final real = statusHex(heating25C);
+
+    test('a state byte with a high half of f other than ff is a fault '
+        'too', () {
+      for (final stateByte in [0xF0, 0xF5]) {
+        final status = statusOf(withByte(statusHex(faultE08), {20: stateByte}));
+        expect(status.run, HcaloryRun.fault, reason: '$stateByte');
+        expect(status.fuelPump, isFalse, reason: '$stateByte');
+        final state = status.toHeaterState();
+        expect(state.phase, RunPhase.fault, reason: '$stateByte');
+        expect(state.rawPhase, stateByte, reason: '$stateByte');
+        expect(state.error?.displayCode, 'E08', reason: '$stateByte');
+      }
+    });
+
+    test('mode 08 under a state byte that shows no fault is a fault with '
+        'no code', () {
       final status = statusOf(withByte(real, {20: 0x00, 21: 0x08, 22: 0x00}));
-      expect(status.mode, HcaloryMode.ignitionFailed);
+      expect(status.run, HcaloryRun.off);
+      expect(status.mode, HcaloryMode.fault);
+      expect(status.faultCode, isNull);
       final state = status.toHeaterState();
       expect(state.phase, RunPhase.fault);
       expect(state.error, isNull);
@@ -507,16 +651,16 @@ void main() {
   group('the Hcalory error table', () {
     test('maps each of its eleven codes', () {
       const expected = {
-        1: HeaterErrorCategory.ignitionFailure,
-        2: HeaterErrorCategory.flameOut,
-        3: HeaterErrorCategory.overheat,
-        4: HeaterErrorCategory.fan,
-        5: HeaterErrorCategory.fuelPump,
-        6: HeaterErrorCategory.sensor,
-        7: HeaterErrorCategory.voltageLow,
-        8: HeaterErrorCategory.voltageHigh,
-        9: HeaterErrorCategory.communication,
-        10: HeaterErrorCategory.carbonMonoxide,
+        1: HeaterErrorCategory.voltage,
+        2: HeaterErrorCategory.voltage,
+        3: HeaterErrorCategory.glowPlug,
+        4: HeaterErrorCategory.fuelPump,
+        5: HeaterErrorCategory.overheat,
+        6: HeaterErrorCategory.fan,
+        7: HeaterErrorCategory.communication,
+        8: HeaterErrorCategory.flameOut,
+        9: HeaterErrorCategory.sensor,
+        10: HeaterErrorCategory.ignitionFailure,
         11: HeaterErrorCategory.carbonMonoxide,
       };
       expected.forEach((code, category) {
@@ -528,9 +672,14 @@ void main() {
       });
     });
 
-    test('is not the Vevor-style table: 8 is high voltage here', () {
-      expect(hcaloryError(8).category, HeaterErrorCategory.voltageHigh);
-      expect(hcaloryError(1).category, HeaterErrorCategory.ignitionFailure);
+    test('follows the manual: 8 is a flame-out', () {
+      expect(hcaloryError(8).category, HeaterErrorCategory.flameOut);
+      expect(hcaloryError(8).displayCode, 'E08');
+    });
+
+    test('gives 1 and 2 a voltage fault without a direction', () {
+      expect(hcaloryError(1).category, HeaterErrorCategory.voltage);
+      expect(hcaloryError(2).category, HeaterErrorCategory.voltage);
     });
 
     test('gives a code outside the table the unknown category', () {

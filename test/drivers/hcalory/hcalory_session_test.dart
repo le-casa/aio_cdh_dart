@@ -896,6 +896,64 @@ void main() {
       });
     });
 
+    group('in the captured fault (E08 on the controller, 2026-12-11)', () {
+      test('the state is a fault with code 8, shown as E08', () {
+        withSession((rig) {
+          rig.connect(faultE08);
+          expect(rig.session.state.phase, RunPhase.fault);
+          expect(rig.session.state.error?.rawCode, 8);
+          expect(rig.session.state.error?.displayCode, 'E08');
+          expect(rig.states.single.error?.displayCode, 'E08');
+        });
+      });
+
+      test('a fault that follows heating replaces the mode and level with '
+          'the error', () {
+        withSession((rig) {
+          rig.connect(gearLevel1BeforeFault);
+          expect(rig.session.state.heatingLevel, 1);
+          rig.heaterSends(statusHex(faultE08));
+          expect(rig.session.state.phase, RunPhase.fault);
+          expect(rig.session.state.heatingMode, isNull);
+          expect(rig.session.state.heatingLevel, isNull);
+          expect(rig.session.state.error?.displayCode, 'E08');
+        });
+      });
+
+      test('a mode, a level and a target are not sent', () {
+        for (final command in const <HeaterCommand>[
+          SetHeatingMode(HeatingMode.level),
+          SetHeatingLevel(3),
+          SetTargetTemperature(20),
+        ]) {
+          withSession((rig) {
+            rig.connect(faultE08);
+            final e = rig.rejected(command);
+            expect(e.reason, CommandRejection.notAllowedNow);
+            expect(rig.sent, isEmpty, reason: '$command');
+          });
+        }
+      });
+
+      test('stop writes the captured off button', () {
+        withSession((rig) {
+          rig.connect(faultE08);
+          expect(rig.send(const StopHeater()), isNull);
+          expect(rig.sent, [commandHex(buttonOffVector)]);
+        });
+      });
+
+      test('a start writes its button (source only: what either does to a '
+          'fault has not been seen)', () {
+        withSession((rig) {
+          rig.connect(faultE08);
+          expect(rig.send(const StartHeating()), isNull);
+          expect(rig.send(const StartVentilation()), isNull);
+          expect(rig.sent, [buttonOn, buttonFanOnly]);
+        });
+      });
+    });
+
     test('SetFanLevel is unsupported in every phase', () {
       for (final label in [heating25C, fanOnlyLevel5F, offAfterManualStop]) {
         withSession((rig) {
