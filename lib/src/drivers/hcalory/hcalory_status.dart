@@ -56,9 +56,10 @@ enum HcaloryRun {
 
   /// A high half of `f`: a fault. Hardware and capture, 2026-12-11: the
   /// byte was `ff` in every frame of a fault the heater's controller showed
-  /// as E08, as JC-Conner/hcalory-ble says. No other value with a high half
-  /// of `f` has been seen; reading those as a fault too rests on
-  /// Spettacolo83/homeassistant-diesel-heater.
+  /// as E08, as JC-Conner/hcalory-ble says, and in every frame of the three
+  /// faults that followed that day, two of them with code 10. No other
+  /// value with a high half of `f` has been seen; reading those as a fault
+  /// too rests on Spettacolo83/homeassistant-diesel-heater.
   fault,
 
   /// A value no capture and neither source accounts for.
@@ -84,7 +85,8 @@ enum HcaloryMode {
   ///
   /// Capture, 2026-12-11: while the state byte was `ff`, byte 21 was `08`
   /// and the heater's controller showed E08, so in a fault the byte is read
-  /// as the fault code, see [HcaloryStatus.faultCode].
+  /// as the fault code, see [HcaloryStatus.faultCode]. Later that day it
+  /// was `0a` in two faults that ended starts that never lit.
   ///
   /// Source only: a byte of `08` under any other state byte is given this
   /// value too. JC-Conner/hcalory-ble names `08` "ignition failed"; it has
@@ -222,10 +224,13 @@ final class HcaloryStatus {
   /// The fault code the heater reports, or null when it reports none.
   ///
   /// It is byte 21 while the state byte shows a fault. Hardware and
-  /// capture, 2026-12-11: the byte was `08` in all 18,940 frames of a fault
-  /// that the heater's controller showed as E08. That is the one code seen,
-  /// so that other faults put their number in the same byte is taken from
-  /// this one.
+  /// capture, 2026-12-11: the byte was `08` in all 20,474 frames of two
+  /// faults, the first of which the heater's controller showed as E08. It
+  /// was `0a`, code 10, in all 333 frames of two more faults the same day,
+  /// each at the end of a start that never lit, which is what the maker's
+  /// manual gives for E-10; the controller's display was not checked for
+  /// those. Two codes have been seen, so that the other faults put their
+  /// number in the same byte is taken from these.
   ///
   /// Null when byte 21 is 0 in a fault: never seen, and 0 is not a code the
   /// controller is known to show. Null also when byte 21 is `08` under a

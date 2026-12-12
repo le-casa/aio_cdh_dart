@@ -12,7 +12,7 @@ Every fact below says how it was checked and when.
 | **direct** | Captures taken from a computer talking to the heater, 2026-12-08, 16:21 to 16:57. A scan, then two connections with nothing written, one with only the PIN, one with the PIN and a clock message every 5 s. |
 | **snoop** | The phone's Bluetooth snoop log while the maker's app was connected and used: one connection from 2026-12-08 18:40 to 2026-12-09 10:31. 51,442 frames, 32,271 of them status frames. Every frame passes the checksum rule below. |
 | **app log** | The maker's app's own log, 2026-12-08 18:13 to 20:27. It prints each frame it receives and how it decodes it, so it gives the app's name and value for each field. |
-| **fault snoop** | The phone's Bluetooth snoop log while Le'Fuego, which uses the driver in this library, was connected: 2026-12-10 16:08 to 17:14 with the heater running, then 2026-12-11 07:38 to 16:36 with the heater in a fault that its controller showed as E08. 21,668 status frames from 12-10 16:16 on, 18,940 of them in the fault. Every status frame passes the checksum rule below. |
+| **fault snoop** | The phone's Bluetooth snoop log while Le'Fuego, which uses the driver in this library, was connected: 2026-12-10 16:08 to 17:14 with the heater running, then 2026-12-11 07:38 to 17:28, in which the heater was in four faults and was started three times. The first of those faults its controller showed as E08. 23,968 status frames from 12-10 16:16 on, 20,807 of them in a fault. Every status frame passes the checksum rule below. |
 | **[1]** | [Spettacolo83/homeassistant-diesel-heater](https://github.com/Spettacolo83/homeassistant-diesel-heater) (MIT), commit `abd04f7e`, `diesel_heater_ble/src/diesel_heater_ble/protocol.py` and `const.py`. |
 | **[2]** | [JC-Conner/hcalory-ble](https://github.com/JC-Conner/hcalory-ble) (MIT), commit `7e045400`, `README.md` and `custom_components/hcalory_ble/hcalory_client/heater.py`. Same protocol; it calls the model HBH1S / HBH-3. |
 | **manual** | Hcalory's product manual for the M98 heater, 2022, section 7, "Description of LCD E code display". Another model than this heater; used for what the fault codes mean. The link is in `README.md` in this folder. |
@@ -188,7 +188,7 @@ The app's log also prints `errorCode`, `cleanOutModeIsRunning` and
 `isTurnOnCoWarning`. The last two never changed, so which bytes they come
 from is not known. `errorCode` was empty in every frame of that log, in
 which no fault happened; the maker's app was not connected during the
-fault of 2026-12-11, so what it prints for one has not been seen. See "A
+faults of 2026-12-11, so what it prints for one has not been seen. See "A
 fault" for where the code was on the wire.
 
 ### State byte (20)
@@ -203,15 +203,15 @@ alone is heating, bit 6 set alone is shutting down, both set is fan only.
 | `00` | off | nothing | off, and standby after an auto stop |
 | `80` | heating, starting | nothing | first 2 s of a start |
 | `81` | heating, starting | fan | next 8 s |
-| `83` | heating, starting | fan, glow plug | next 70 s |
-| `87` | heating, starting | fan, glow plug, pump | next 46 s |
+| `83` | heating, starting | fan, glow plug | next 70 s; again for 26 to 28 s before a second try at lighting |
+| `87` | heating, starting | fan, glow plug, pump | next 46 s when the burner lit; 120 s, then 70 s on the second try, when it did not |
 | `85` | heating | fan, pump | steady burn, held for 13 h 13 min |
 | `44` | shutting down | pump | first second of a stop |
-| `45` | shutting down | pump, fan | next 7 to 9 s |
+| `45` | shutting down | pump, fan | next 7 to 9 s; also one frame, with no stop sent, between `85` and a fault (2026-12-11) |
 | `43` | shutting down | glow plug, fan | next 51 to 52 s |
 | `41` | shutting down | fan | until the body reads 50.0 °C |
 | `c1` | fan only | fan | fan only (direct, 2026-12-08) |
-| `ff` | fault | not read as parts, see "A fault" | every frame of the fault of 2026-12-11 (fault snoop) |
+| `ff` | fault | not read as parts, see "A fault" | every frame of the four faults of 2026-12-11 (fault snoop) |
 
 The app's log calls `80` to `87` "starting" (`heatingIsStarting`) except
 `85`, and every `4x` value "stopping" (`heatingIsStopping`). Example,
@@ -231,7 +231,7 @@ ff ff 01 f4 00 00 00 00 83 01 16 01 01 04 00 01 7c 00 00 b4
 | `01` | temperature | target, in the unit of byte 37 | Snoop: followed every set-temperature command. App log name `HEATING_TEMPERATURE_AUTOMATIC`. |
 | `02` | gear (level) | level 1 to 10 | Snoop: followed every set-level command. App log name `HEATING_MANUAL_SHIFT_GEAR`. |
 | `03` | fan only | fan level 1 to 10 | Direct, 2026-12-08: followed presses on the heater's controller, 5 up to 10 and down to 2. |
-| `08`, with state `ff` | not a mode: the fault code | `00` | Fault snoop, 2026-12-11, while the controller showed E08. See "A fault". |
+| `08` or `0a`, with state `ff` | not a mode: the fault code | `00` | Fault snoop, 2026-12-11: `08` while the controller showed E08, `0a` after two starts that never lit. See "A fault". |
 
 Targets seen: 0 to 40 in Celsius and 32 to 104 in Fahrenheit, which are
 the same range (snoop and app log, 2026-12-08). [1] uses the same limits.
@@ -254,76 +254,238 @@ ff ff 01 f4 00 00 00 00 c1 03 05 02 01 04 00 03 5c 00 02 b2
 
 ### A fault
 
-Hardware and capture (fault snoop), 2026-12-11. The heater was in a fault
-and its controller showed E08. One fault and one code have been seen, on
-one heater.
+Hardware and capture (fault snoop), 2026-12-11. Four faults were seen that
+day on one heater, with two codes. The first was already under way when
+the phone connected; the other three were seen to begin, and three of the
+four were seen to clear.
 
-Every one of the 18,940 status frames from 07:38:55 to 16:36:50 had the
-same three bytes: state `ff`, byte 21 `08`, byte 22 `00`. The first of
-them:
+| Fault | Code (byte 21) | First frame | Last frame | What came before | How it ended |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `08` | 07:38:55, already in the fault | 17:04:35 | Not captured: `85` at 17:14:34 the day before, see "How each fault began" | Button `02` |
+| 2 | `08` | 17:09:38 | 17:12:10 | `85`, then one frame of `45` | Button `02` |
+| 3 | `0a` | 17:17:07 | 17:19:21 | `87`, in a start that never lit | Button `02` |
+| 4 | `0a` | 17:24:20 | still there when the log ends, 17:28:31 | `87`, in a start that never lit | Not seen |
+
+The heater's controller showed E08 during fault 1 (hardware, the heater's
+owner). What it showed during the others was not checked.
+
+The first frame of fault 1, and of fault 3:
 
 ```
 00 01 00 01 00 01 00 23 | 03 00 00 1e |
 ff ff 01 f4 00 00 00 00 ff 08 00 02 00 fa 00 00 64 00 01 04
 00 2a 30 00 01 00 00 00 00 00 | db
+
+00 01 00 01 00 01 00 23 | 03 00 00 1e |
+ff ff 01 f4 00 00 00 00 ff 0a 00 02 00 f0 00 01 2c 00 00 c8
+00 2a f8 00 01 00 00 00 00 00 | 27
 ```
+
+What every one of the 20,807 fault frames has in common:
 
 - **The state byte is `ff`.** [2] says the same. No other value with a
   high half of `f` was seen.
-- **The code is in byte 21.** `08` there is the only byte in the frame
-  that holds the 8 the controller showed, and it is a value byte 21 never
-  had outside the fault. That a different fault puts its own number in
-  the same byte is taken from this one case.
-- **Byte 22 is `00`, not the code.** The heater had last been seen running
-  in gear mode at level 1; that level was not kept. [1] reads the code
-  from byte 22, which would give 0 here.
+- **The code is in byte 21.** It was `08` in all 20,474 frames of faults 1
+  and 2 and `0a` in all 333 frames of faults 3 and 4. `08` is the 8 the
+  controller showed, and neither is a value byte 21 had outside a fault.
+  That any other fault puts its number in the same byte is taken from
+  these two.
+- **Byte 22 is `00`, not the code.** Before fault 1 the heater had last
+  been seen in gear mode at level 1, and before the others in temperature
+  mode with a target of 25; neither was kept. [1] reads the code from byte
+  22, which would give 0 here.
 - **The low bits of `ff` are not parts running.** Read as bits they would
-  say fan, glow plug and pump are all on. The body read 10.0 °C in the
-  first frame and 10 to 24 °C through the nine hours.
-- **Nothing else in the frame marks the fault.** Compared with the 5,298
+  say fan, glow plug and pump are all on. In fault 1 the body read 10.0 °C
+  in the first frame and 10 to 24 °C through nine and a half hours.
+  Whether the fan runs in the first minutes of a fault is not shown by the
+  frames.
+- **Nothing in the frame says how long the fault has lasted, or whether a
+  start would be taken.** Across all 20,807 fault frames the only bytes
+  that take more than one value are byte 21 (the code), the readings
+  (supply 24-25, body 27-28, cabin 30-31, altitude 33-34) and the
+  checksum. Bytes 12 to 20, 22, 23, 26, 29, 32 and 35 to 41 are the same
+  in every one. A frame from the time a start was ignored and one from
+  the time a start was taken differ only in readings.
+- **Nothing else in the frame marks the fault.** Compared with the 5,731
   normal frames in the same logs, only bytes 20 and 21 hold values not
-  seen before; the other bytes that differ are readings. Bytes 12 to 19,
-  23 and 35 to 41 were as on other days (auto start-stop off, plateau
-  mode on, Celsius, metres).
-- **The readings keep working.** The supply read 25.0 V in every frame.
-  The body went from 10.0 to 24.0 °C and ended at 22.0, the cabin moved
-  between 20.0 and 43.0 °C, and the altitude read 1080.0 to 1100.0 m.
-- **Frames come once a second**, as in standby: of the 18,937 intervals
-  within a connection, 17,546 were 1 s and 1,391 were 2 s.
-- **The fault holds.** It was there in the first frame of each of three
-  connections (07:38:55, 09:29:38, 16:25:04) and in the last frame
-  captured, 8 h 58 min after the first. Only the PIN and the clock
-  message were sent in that time, so what clears it is not known.
+  seen outside a fault. Bytes 12 to 19, 23 and 35 to 41 were as on other
+  days (auto start-stop off, plateau mode on, Celsius, metres).
+- **The readings keep working.** The body went from 10.0 to 24.0 °C in
+  fault 1 and from 64.0 down to 48.0 in the two and a half minutes of
+  fault 2; the cabin moved between 19.0 and 43.0 °C, and the altitude
+  read 1080.0 to 1100.0 m. For the supply see "The supply reading" below.
+- **Frames come once a second**, whatever mode the heater was in before:
+  of the 20,800 intervals within a connection, 19,220 were 1 s and 1,580
+  were 2 s. The heater had been in temperature mode, where frames come
+  every 2 s, before faults 2, 3 and 4.
+- **The fault holds until something clears it.** Fault 1 was there in the
+  first frame of each of four connections (07:38:55, 09:29:38, 16:25:04,
+  17:04:29) and lasted at least 9 h 25 min. Through that time only the PIN
+  and the clock message were sent.
 
-What led to it was not captured. The timeline, from the two logs:
+#### How each fault began
+
+**Fault 1 (E08): not captured.** The timeline, from the two logs:
 
 | When | What was seen |
 | --- | --- |
 | 2026-12-10 16:08:11 | State `00`, mode `00`: off. |
-| 16:08:35 | Button `02` sent; state `80` 0.3 s later, in gear mode. Then `81` and `83`. The log ends at 16:08:48. |
+| 16:08:35 | Button `02` sent; state `80` 0.33 s later, in gear mode. Then `81` and `83`. The log ends at 16:08:48. |
 | 16:16:35 | A new connection: `85`, gear mode, level 3. |
 | 16:58:51 | Level set to 2, then 1. Still `85`. |
 | 17:14:34 | Last frame before the fault: `85`, gear mode, level 1, body 230.0 °C, supply 26.0 V. The phone closed the link a second later. |
 | 2026-12-11 07:38:55 | First frame of the next connection, 14 h 24 min later: `ff`, `08`, body 10.0 °C. |
 
-So the fault began at some point in those 14 hours, long enough before
+So that fault began at some point in those 14 hours, long enough before
 07:38 for the body to be cold, and the states it passed through are not
-known. This was also the first time button `02` was seen in a capture;
-the command tables further down have not been brought up to date with
-it.
-
-What E08 means: a flame-out. The manual calls E-08 "Extinguished" and
-lists running out of fuel, a pump fault, air in the fuel line and a
-blocked intake or exhaust as causes, and the heater's owner reads this
-fault the same way (hardware, 2026-12-11). That fits what was captured:
-the heater was last seen burning and was cold when next seen. [2] names
-byte 21 at `08` "ignition failed", which is close. [1] calls code 8 high
-voltage, a name it keeps from older code and says the maker's app does
-not establish; the capture does not support it: the supply read 26.0 V
-in the last frame before the fault and 25.0 V in every frame of it,
-inside the 24.0 to 26.0 V seen on other days. There is no frame from the
-time the fault began, so which of the manual's causes it was is not
 known.
+
+**Fault 2 (E08): a burn that died, seen once.** The heater had been
+started from fault 1 at 17:04:35 and reached `85` at 17:06:41 in the usual
+way.
+
+| When | What was seen |
+| --- | --- |
+| 17:06:41 | `85`, temperature mode, target 25, body 42 °C. |
+| 17:07:51 | Body at 90 °C, 70 s into `85`. It read 90 for the next 16 s and did not go higher; on other days it passed 200 °C. |
+| 17:08:09 to 17:09:35 | Still `85`, the body falling: 82 °C at 17:08:41, 68 °C at 17:09:31. |
+| 17:09:37.98 | One frame of state `45` with mode `00` and byte 22 `00`, body 66 °C. No stop had been sent. |
+| 17:09:38.99 | `ff`, `08`, body 64 °C: the fault, 1.0 s later. |
+
+```
+00 01 00 01 00 01 00 23 | 03 00 00 1e |
+ff ff 01 f4 00 00 00 00 45 00 00 02 00 fa 00 02 94 00 00 c8
+00 2a f8 00 01 00 00 00 00 00 | d6
+```
+
+`85` lasted 176 s in all, the last 90 s of it with the body falling. The
+`45` frame is the same state and mode the off button gives in the second
+step of a shut-down; here it lasted one frame and no `44`, `43` or `41`
+was seen on either side.
+
+**Faults 3 and 4 (code 10): a start that never lit, seen twice.** Each
+followed a start by button `02`, and the two ran alike:
+
+| State | Before fault 3 | Before fault 4 |
+| --- | --- | --- |
+| `80` | not seen | 2.0 s |
+| `81` | 10.0 s | 8.0 s |
+| `83` | 68.0 s | 70.1 s |
+| `87` | 120.2 s | 120.1 s |
+| `83` again | 28.1 s | 26.0 s |
+| `87` again | 69.1 s | 70.1 s |
+| `ff`, `0a` | 4 min 58 s after the button | 4 min 58 s after the button |
+
+The body did not warm at any point: it fell from 48 to 30 °C before fault
+3 and from 28 to 24 °C before fault 4. Where a start that lit left `87`
+for `85` after 46 s, these stayed in `87` for 120 s, went back to `83`,
+tried `87` once more for 70 s and then faulted. That is two tries at
+lighting, and the manual's E-10 is "ignition failure: failed to start
+after two tries". The fault came straight from `87`, with no shut-down
+state between.
+
+#### After a fault begins the heater ignores the on button for a while
+
+Capture, fault snoop, 2026-12-11. Button `02` was sent five times in
+faults whose first frame was captured. Times are from that first `ff`
+frame.
+
+| Sent | Fault | After the fault began | Body | What followed |
+| --- | --- | --- | --- | --- |
+| 17:10:02.63 | 2, `08` | 23.6 s | 58 °C | Nothing: no reply, state `ff` in every frame after. |
+| 17:10:09.39 | 2, `08` | 30.4 s | 58 °C | Nothing. |
+| 17:12:09.69 | 2, `08` | 150.7 s | 48 °C | `81` 2.48 s later. |
+| 17:18:17.39 | 3, `0a` | 69.8 s | 28 °C | Nothing. |
+| 17:19:22.50 | 3, `0a` | 135.0 s | 28 °C | `80` 1.19 s later. |
+
+- **The wait ends somewhere between 70 and 135 s after the fault
+  begins.** 69.8 s is the latest press that was ignored and 135.0 s the
+  earliest that was taken; nothing was sent in between, so where in that
+  gap it ends is not known. Three ignored and two taken, on one heater,
+  with two codes.
+- **It follows the time, not the body temperature.** The press at 69.8 s
+  was ignored and the one at 135.0 s taken with the body at 28 °C both
+  times, and a press was ignored at 58 °C and taken at 48 °C.
+- **An ignored press leaves no trace.** There is no frame of kind `03`
+  and no change in any status byte. The heater sends no reply to button
+  `02` when it takes it either, so the status frames that follow are the
+  only sign.
+- **No frame says the wait is over**, as set out above.
+- Whether the wait is the same for every code, on other heaters, or
+  after a fault that began with the heater cold has not been seen.
+
+#### How a fault clears
+
+Capture, fault snoop, 2026-12-11. Button `02` cleared a fault and started
+the heater three times out of three, once the wait above was over. The
+state went from `ff` straight to a start-up state; no `00` was seen
+between.
+
+| Fault | Button `02` sent | Last `ff` frame | First frame after | Then |
+| --- | --- | --- | --- | --- |
+| 1 | 17:04:35.36, 17:04:36.48 and 17:04:37.42 | 17:04:35.81 | `81` at 17:04:39.66 | `83` at 17:04:45.65 |
+| 2 | 17:12:09.69 | 17:12:10.03 | `81` at 17:12:12.17 | `83` at 17:12:22.21 |
+| 3 | 17:19:22.50 | 17:19:21.69 | `80` at 17:19:23.69 | `81` at 17:19:25.69, `83` at 17:19:33.71 |
+
+The frames either side of fault 3 clearing:
+
+```
+00 01 00 01 00 01 00 23 | 03 00 00 1e |
+ff ff 01 f4 00 00 00 00 ff 0a 00 02 01 04 00 01 18 00 00 d2
+00 2a f8 00 01 00 00 00 00 00 | 32
+
+00 01 00 01 00 01 00 23 | 03 00 00 1e |
+ff ff 01 f4 00 00 00 00 80 01 19 02 01 04 00 01 18 00 00 d2
+00 2a f8 00 01 00 00 00 00 00 | c3
+```
+
+- **It comes back in temperature mode with a stored target.** After fault
+  1 the first frame had mode `01` and target 23, though the heater had
+  last been seen in gear mode at level 1 the evening before. The target
+  was then set to 25, and the starts after faults 2 and 3 came back with
+  25.
+- **Which of the three presses in fault 1 the heater took is not shown.**
+  They were 1.1 s and 0.9 s apart. One more `ff` frame came 0.45 s after
+  the first press, then no frame for 3.8 s, then `81`. Counting back from
+  `83` by the 10 s that `80` and `81` take in a start puts the start at
+  about the first press. Pressing three times did nothing else that the
+  frames show.
+- **Fault 1 was more than nine hours old** when it was cleared, so that
+  clear says nothing about the wait.
+- Whether the off button, the heater's own controller or cutting the
+  power clears a fault has not been tried.
+
+#### The supply reading
+
+An observation with no explanation. In each of the three faults seen to
+begin, the supply reading stepped up to 26.0 V between 61 and 63 s after
+the first `ff` frame and stayed there: at 61.1 s in fault 2, 63.1 s in
+fault 3 and 62.1 s in fault 4. Before the step it read 25.0 V, with a few
+frames at 24.0. In fault 1, hours old when first seen, it read 25.0 V in
+all 20,347 frames, so the reading comes back down at some point. The step
+is not the end of the wait: the press at 69.8 s came after it and was
+ignored. What changes in the heater at that moment is not known.
+
+#### What the codes mean
+
+**E08 is a flame-out.** The manual calls E-08 "Extinguished" and lists
+running out of fuel, a pump fault, air in the fuel line and a blocked
+intake or exhaust as causes, and the heater's owner reads the fault the
+same way (hardware, 2026-12-11). That fits what was captured: before
+fault 1 the heater was last seen burning and was cold when next seen, and
+fault 2 came after a burn in which the body stopped warming at 90 °C and
+fell for a minute and a half. [2] names byte 21 at `08` "ignition
+failed", which is close. [1] calls code 8 high voltage, a name it keeps
+from older code and says the maker's app does not establish; the capture
+does not support it: the supply read 26.0 V in the last frame before
+fault 1 and 24.0 to 26.0 V in every fault frame, as on other days. Which
+of the manual's causes it was is not known.
+
+**Code 10 is taken to be E10, a failed start.** The manual calls E-10
+"ignition failure: failed to start after two tries", and both times the
+code came at the end of a start with two tries in it and no warming. The
+controller's display was not checked while byte 21 was `0a`, so that it
+showed E10 is not confirmed on hardware.
 
 **No byte reports the burn level in temperature mode.** While heating in
 temperature mode the only bytes that changed all night were 22 to 25, 27
@@ -357,7 +519,7 @@ follows the mode, not whether the burner is lit:
 | `01` temperature, including start-up | 2.0 s |
 | `02` gear | 1.0 s |
 | `03` fan only | about 1.0 s |
-| `08` in a fault | 1.0 s (fault snoop, 2026-12-11) |
+| the fault code, in a fault | 1.0 s (fault snoop, 2026-12-11) |
 
 In temperature mode a frame was sometimes missed (797 gaps of 4 s among
 23,009). In fan only an extra frame came within 0.2 s of a level change.
@@ -381,13 +543,15 @@ example of each is in `test/vectors/hcalory/command_frames.json`.
 
 ### `04` button
 
-Capture, snoop. Each code was sent by the app and its effect read from
-the status frames that followed.
+Capture, snoop. Each code was sent by the maker's app and its effect read
+from the status frames that followed, except `02`, which Le'Fuego sent
+(fault snoop).
 
 | Code | Effect | Seen |
 | --- | --- | --- |
 | `00` | Nothing changes; the heater replies with a status frame of kind 3. Sent twice on connecting. | 2026-12-08 18:40:14 |
 | `01` | Off. State went to `44` 0.33 s later. | 2026-12-09 08:01:33 |
+| `02` | On. From off, state went to `80` 0.33 s later, in gear mode. In a fault it clears the fault and starts the heater, `ff` to `80` or `81` in 1.2 to 2.5 s, unless the fault began less than 70 to 135 s before: then nothing changes. No reply either way. | 2026-12-10 16:08:35 from off; 2026-12-11 17:04:35, 17:12:09 and 17:19:22 from a fault; ignored at 17:10:02, 17:10:09 and 17:18:17 |
 | `05` | Toggle auto start-stop. Byte 23 went `01` to `02`, and back on the next press. | 2026-12-08 18:52:43, 19:06:42, 19:06:46 |
 | `06` | Temperature mode. Byte 21 went `02` to `01`. | 2026-12-08 19:06:34 |
 | `07` | Gear mode. Byte 21 went `01` to `02`. | 2026-12-08 19:00:25 |
@@ -401,13 +565,16 @@ Button `05` sent in gear mode changed nothing: byte 23 stayed `02` (seen
 once, 2026-12-08 19:06:25).
 
 The on button was not sent in the captures of 2026-12-08 and 12-09: the
-one start seen then was an auto restart. It was sent once on 2026-12-10,
-and the heater started; see the timeline in "A fault". This table and
-"From the open-source projects" have not been brought up to date with
-that.
+one start seen then was an auto restart. Le'Fuego sent it nine times on
+2026-12-10 and 12-11, once with the heater off and eight times in a
+fault; see "A fault" for those. It has not been sent while the heater was
+in standby, starting, heating, shutting down or in fan only, so what it
+does there is not known. Button `08`, which [2] gives for fan only, has
+still never been sent.
 
 ```
-00 02 00 01 00 01 00 0e | 04 00 00 09 | 00 00 00 00 00 00 00 00 01 | 0e
+00 02 00 01 00 01 00 0e | 04 00 00 09 | 00 00 00 00 00 00 00 00 01 | 0e   off
+00 02 00 01 00 01 00 0e | 04 00 00 09 | 00 00 00 00 00 00 00 00 02 | 0f   on
 ```
 
 ### `06` target temperature and `07` level
@@ -517,7 +684,14 @@ Each sequence below was seen once unless it says otherwise.
 | `85` | reached after 2 min 6 s |
 
 The body temperature read 38 °C at `85` and passed 200 °C about three
-minutes later.
+minutes later. A start by button `02` from a fault ran the same way
+(fault snoop, 2026-12-11 17:04:35): `83` for 70.1 s, `87` for 46.1 s,
+then `85`.
+
+**A start that does not light**, seen twice (fault snoop, 2026-12-11
+17:12 and 17:19): `83` for 68 to 70 s, `87` for 120 s, `83` again for 26
+to 28 s, `87` again for 69 to 70 s, then the fault with code 10, 4 min
+58 s after the button. The table is in "A fault".
 
 **Shut-down**, seen twice: an auto stop (app log, 2026-12-08 18:21:49)
 and the off button (snoop, 2026-12-09 08:01:33).
@@ -537,9 +711,13 @@ when it read 50.0 °C.
 whole 126 s capture. How it is entered and left over Bluetooth has not
 been captured.
 
-**Into and out of a fault**: neither has been captured. The heater was
-seen at `85` and, 14 hours later, at `ff`, where it stayed for the nine
-hours captured (fault snoop, 2026-12-10 and 12-11). See "A fault".
+**Into a fault**, seen three times (fault snoop, 2026-12-11): once from
+`85` through a single frame of `45` to `ff` with code 8, and twice from
+`87` straight to `ff` with code 10.
+
+**Out of a fault**, seen three times (same capture): from `ff` straight
+to `80` or `81` after button `02`, then the usual start-up. See "A
+fault" for all six.
 
 ## Behaviour notes
 
@@ -598,8 +776,9 @@ support on this heater. Other models may differ.
   `85` in a start, and an auto stop went `44`, `45`, `43`, `41`, `00`.
 - It treats byte 22 as absent when off or shutting down. Here it held the
   target through an auto stop and in the standby after it.
-- It reads the fault code from byte 22. Here byte 22 was `00` through the
-  fault of 2026-12-11 and byte 21 held the `08` the controller showed.
+- It reads the fault code from byte 22. Here byte 22 was `00` through
+  every fault of 2026-12-11 and byte 21 held the code: the `08` the
+  controller showed, and later `0a`.
 - It reads byte 18 as an altitude mode that button `09` cycles through
   three values. Here byte 18 stayed `00` and button `09` flipped byte 36.
 - It names button `0D` an altitude query. Here `0D` set the height unit
@@ -621,8 +800,9 @@ support on this heater. Other models may differ.
 - It names `85` "running" and `87` "heating". Here `87` came before `85`
   and `85` was the steady state.
 - It names byte 21 at `08` "ignition failed". Here that value came with
-  state `ff` in a fault the controller showed as E08; whether ignition
-  had failed is not known.
+  state `ff` in a fault the controller showed as E08, once after a burn
+  that died. The two starts that never lit ended with `0a` in that byte,
+  not `08`.
 - It says the heater closes the connection after every response. Here one
   connection lasted 15 h 51 min.
 - It describes data point `0A` as a status query with a sequence number.
@@ -644,18 +824,18 @@ that repository)
 ## From the open-source projects, not yet seen in a capture
 
 Source only. Each was read in the project named; none has been sent to or
-seen from this heater.
+seen from this heater. Button `02`, on, was in this table until
+2026-12-10; it is now in "`04` button".
 
 | Claim | Source |
 | --- | --- |
-| Button `02` turns the heater on. | [1], [2] |
 | Button `03` steps the value up, `04` steps it down. | [2] |
 | Button `08` starts fan only. | [2]; [1] lists it as unverified |
 | A state byte with a high half of `f` other than `ff` means a fault. `ff` itself is confirmed, see "A fault". | [1] |
-| Byte 21 at `08` means ignition failed. Seen only as the code of the fault of 2026-12-11, whose cause is not known; never seen under a state byte other than `ff`. | [2] |
+| Byte 21 at `08` means ignition failed. Seen only as the code of two faults of 2026-12-11, the first shown as E08 on the controller; the starts that failed to light ended with `0a` instead. Never seen under a state byte other than `ff`. | [2] |
 | Data point `14` reads run time and fuel used for the session. | [1] |
 | An older module type uses service `0xFFF0`, with `0xFFF2` to write and `0xFFF1` to notify. | [1], [2] |
-| Fault code 11 is a carbon monoxide alarm. Codes 1 to 10 are from the manual, see `README.md` in this folder; [1] has other names for them, which it says the maker's app does not establish. Code 8 has been seen, as E08 on the controller (2026-12-11); the other ten have not. | [1] |
+| Fault code 11 is a carbon monoxide alarm. Codes 1 to 10 are from the manual, see `README.md` in this folder; [1] has other names for them, which it says the maker's app does not establish. Code 8 has been seen, as E08 on the controller, and code 10 on the wire (both 2026-12-11); the other nine have not. | [1] |
 | The weekday in the clock message is 1 for Monday up to 7 for Sunday. Tuesday and Wednesday are confirmed by capture. | [1] |
 | A PIN other than `0000` is sent as one byte per digit, and the last byte of the reply is 1 when it is accepted. | [1] |
 | There are nine module variants, told apart by the first two bytes of the manufacturer data. | [1] |
@@ -671,10 +851,13 @@ seen from this heater.
 ## Open questions
 
 - **Fan only.** The command that starts it, the command that sets its
-  level, and how it is left.
-- **Turning on.** Button `02` was sent once, on 2026-12-10, and the heater
-  started (see "A fault"). It has not been worked into the command tables
-  or the driver's notes yet.
+  level, and how it is left. Button `08` is still source only. Whether the
+  heater ignores it after a fault as it ignores button `02` is not known.
+- **Turning on.** Button `02` has started the heater from off (once) and
+  from a fault (three times). Not seen: what it does in standby, and
+  whether it comes back in the mode the heater was last in. From off it
+  came up in gear mode; from a fault in temperature mode, once after the
+  heater had last been seen in gear mode.
 - **Timers.** Which bit of the repeat byte is which weekday (`23` was
   seen for one timer, `00` for another); whether a timer fires with no
   phone connected; what the extra slot in the reply is; whether the list
@@ -694,13 +877,24 @@ seen from this heater.
   lowering it) and one restart (cabin 4 below) have been seen.
 - **Gear mode and auto start-stop.** Button `05` was ignored in gear mode
   once; whether the flag can be on in gear mode is not known.
-- **A fault.** One has been captured, already under way (2026-12-11, E08).
-  Still not known: the states a heater passes through on the way into a
-  fault; what clears one (the off button, the on button, the controller,
-  or cutting the power); whether every fault uses state `ff`; whether
-  other faults put their number in byte 21 as this one did; whether byte
-  22 is ever anything but `00` in a fault; and what the maker's app
-  shows as `errorCode`.
+- **A fault.** Four have been captured on one day (2026-12-11), with
+  codes 8 and 10; three were seen to begin and three to clear. Still not
+  known:
+  - how long the heater ignores the on button after a fault begins: the
+    captures put it between 70 and 135 s and no closer; whether it is the
+    same for every code and every heater; and what the heater is doing in
+    that time;
+  - whether anything but button `02` clears a fault: the off button, the
+    heater's own controller, or cutting the power;
+  - whether the controller shows E10 when byte 21 is `0a`;
+  - why the supply reading steps up about 62 s into a fault;
+  - what the single `45` frame before the second E08 fault stands for, and
+    whether a flame-out always passes through it;
+  - how the first E08 fault began, overnight, with nothing connected;
+  - whether every fault uses state `ff`, whether the other nine codes put
+    their number in byte 21 as these two did, and whether byte 22 is ever
+    anything but `00` in a fault;
+  - what the maker's app shows as `errorCode`.
 - **Wrong PIN.** Behaviour with a refused PIN has not been tested: whether
   the heater answers it, with what, and how soon it drops the link.
 - **Weekdays.** The clock message has been seen on a Tuesday and a
@@ -715,8 +909,8 @@ seen from this heater.
 `lib/src/drivers/hcalory/`, written from this file and tested against the
 frames in `test/vectors/hcalory/`. Le'Fuego has run it against the heater
 since 2026-12-09, and the fault snoop is a capture of it doing so; apart
-from the fault, what those runs showed has not been written up here. This
-section says which facts above each part rests on.
+from the faults and the on button, what those runs showed has not been
+written up here. This section says which facts above each part rests on.
 
 **Run phase.** From the state byte, with the mode byte for the two cases
 it decides:
@@ -730,7 +924,7 @@ it decides:
 | `85` (heating, pump on, glow plug off) | running | Capture. |
 | `41` to `45` | cooling down | Capture. |
 | `c1` | ventilating | Capture. |
-| `ff` | fault, code from byte 21 | Hardware and capture, 2026-12-11, for code 8 shown as E08. That another fault's number is in the same byte is taken from that one. |
+| `ff` | fault, code from byte 21 | Hardware and capture, 2026-12-11, for code 8 shown as E08; capture, the same day, for code 10. That another fault's number is in the same byte is taken from those two. |
 | any other value with a high half of `f` | fault, code from byte 21 | Source [1] for the fault; never seen. |
 | high half `f`, with byte 21 at `00` | fault, no code | Never seen. The driver gives no code and does not make one from byte 22. |
 | any other, with byte 21 at `08` | fault, no code | Source [2] only. |
@@ -749,7 +943,8 @@ running. Temperatures, voltage and altitude are read as usual. Until
 2026-12-11 it took the code from byte 22, following [1], and so gave 0
 for this fault. The kind of fault it attaches to each code is from the
 table in `README.md`: the maker's manual for another model, checked on
-this heater for code 8 only. An app should always show the code.
+this heater's controller for code 8 only; code 10 fits what the frames
+showed. An app should always show the code.
 
 **Commands.**
 
@@ -759,12 +954,27 @@ this heater for code 8 only. An app should always show the code.
 | Set heating mode | button `06` or `07` | Capture | Only in temperature or gear mode. |
 | Set target temperature | data point `06`, in the heater's unit | Capture | Only in temperature mode. |
 | Set heating level | data point `07` | Capture | Only in gear mode. |
-| Start heating | button `02` | Source [1], [2]; **not confirmed on hardware** | When off, in standby or in a fault. What it does to a fault is not known. |
+| Start heating | button `02` | Capture, 2026-12-10 from off and 2026-12-11 from a fault. Standby rests on sources [1], [2]. | When off, in standby or in a fault. In a fault it is written at once, whatever time the fault has lasted. |
 | Start fan only | button `08` | Source [2]; **not confirmed on hardware** | When off, in standby or in a fault. What it does to a fault is not known. |
 | Set fan level | not sent | Nothing says how | Never; the driver reports no fan level range. |
 
 A setting is refused outside the mode a capture showed it working in,
 since what the frame does elsewhere is an open question above.
+
+**The restart hold-off.** `HcalorySession.heaterCapabilities` gives
+`restartHoldOff` as 135 seconds: the earliest, counted from the first
+fault frame, that a start is known to have been taken (capture,
+2026-12-11). It rests on the five presses in "After a fault begins the
+heater ignores the on button for a while": three ignored, at 23.6 s,
+30.4 s and 69.8 s, and two taken, at 135.0 s and 150.7 s. The real wait
+ends somewhere between 70 and 135 s, so 135 s may be up to a minute
+longer than a heater needs. The frames carry no marker, so the time can
+only be counted from a fault the session saw begin: a session that
+connects to a heater already in a fault cannot know when the fault began.
+The value is information for an app. The driver does not hold a start
+back, delay it or send it again: a start asked for in a fault is written
+at once, and if the heater ignores it the status frames simply go on
+showing the fault.
 
 **Link.** The driver writes every frame without response, sends the PIN on
 opening, and sends the clock message every 3 s as the maker's app does. It

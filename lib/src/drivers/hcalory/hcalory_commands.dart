@@ -27,10 +27,12 @@ enum HcaloryButton {
 
   /// `02`: on.
   ///
-  /// Source only, not confirmed on hardware: named by
+  /// Capture, snoop of Le'Fuego. 2026-12-10 16:08:35: sent with the heater
+  /// off, the state byte went to `80` 0.33 s later. 2026-12-11: sent in a
+  /// fault it cleared the fault and started the heater, three times of
+  /// three, the state going from `ff` to `80` or `81`; sent within 70 s of
+  /// the fault beginning it was ignored, three times of three. Named by
   /// Spettacolo83/homeassistant-diesel-heater and JC-Conner/hcalory-ble.
-  /// It was never sent in a capture; the one start seen was an auto
-  /// restart.
   on(0x02),
 
   /// `05`: toggle auto start-stop.
@@ -227,7 +229,7 @@ abstract final class HcaloryCommands {
   ///
   /// | Command | Frame | Checked how |
   /// | --- | --- | --- |
-  /// | [StartHeating] | button `02` | source only, not confirmed on hardware |
+  /// | [StartHeating] | button `02` | capture, from off and from a fault |
   /// | [StopHeater] | button `01` | capture |
   /// | [StartVentilation] | button `08` | source only, not confirmed on hardware |
   /// | [SetHeatingMode] | button `06` or `07` | capture |

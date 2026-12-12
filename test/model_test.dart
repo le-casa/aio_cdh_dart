@@ -211,6 +211,58 @@ void main() {
       expect(make(maxLevel: 6), isNot(FakeHeater.defaultCapabilities));
       expect(make(fan: false), isNot(FakeHeater.defaultCapabilities));
     });
+
+    test('has no restart hold-off unless one is given', () {
+      expect(const HeaterCapabilities().restartHoldOff, isNull);
+      expect(FakeHeater.defaultCapabilities.restartHoldOff, isNull);
+      expect(
+        const HeaterCapabilities(restartHoldOff: Duration(seconds: 90))
+            .restartHoldOff,
+        const Duration(seconds: 90),
+      );
+    });
+
+    test('the restart hold-off is part of equality and of toString', () {
+      const none = HeaterCapabilities(levelRange: LevelRange(1, 10));
+      const held = HeaterCapabilities(
+        levelRange: LevelRange(1, 10),
+        restartHoldOff: Duration(seconds: 90),
+      );
+      expect(held, isNot(none));
+      expect(
+        held,
+        const HeaterCapabilities(
+          levelRange: LevelRange(1, 10),
+          restartHoldOff: Duration(seconds: 90),
+        ),
+      );
+      expect(
+        held.hashCode,
+        const HeaterCapabilities(
+          levelRange: LevelRange(1, 10),
+          restartHoldOff: Duration(seconds: 90),
+        ).hashCode,
+      );
+      expect(
+        held,
+        isNot(
+          const HeaterCapabilities(
+            levelRange: LevelRange(1, 10),
+            restartHoldOff: Duration(seconds: 91),
+          ),
+        ),
+      );
+      expect(held.toString(), contains('restartHoldOff: 0:01:30.000000'));
+      expect(none.toString(), contains('restartHoldOff: null'));
+    });
+
+    test('a restart hold-off does not make validate turn a start down', () {
+      const held = HeaterCapabilities(
+        levelRange: LevelRange(1, 10),
+        restartHoldOff: Duration(seconds: 90),
+      );
+      expect(() => held.validate(const StartHeating()), returnsNormally);
+    });
   });
 
   group('HeaterCommand', () {

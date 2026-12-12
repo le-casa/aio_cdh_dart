@@ -25,7 +25,12 @@ That manual is for another model than the heater the captures come from,
 so the table is taken to hold across Hcalory's heaters. One code is
 checked on hardware (2026-12-11): the heater sent code 8, its controller
 showed E08, and its owner reads that fault as a flame-out, as the manual
-does; see "A fault" in `hcalory.md`. No other code has been seen.
+does. A second has been seen on the wire (capture, 2026-12-11): the
+heater sent code 10 twice, each time at the end of a start that tried to
+light twice and never warmed, which is what the manual gives for E10.
+The controller's display was not checked while it sent code 10, so that
+it showed E10 is not confirmed. See "A fault" in `hcalory.md`. No other
+code has been seen.
 
 | Code | The manual's wording | The driver's kind of fault |
 | --- | --- | --- |

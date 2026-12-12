@@ -1,6 +1,6 @@
 {
   "family": "hcalory",
-  "description": "One real example of each command the maker's app sent to the project owner's 24 V heater, with the heater's reply where there was one. From the phone's Bluetooth snoop log. See docs/protocols/hcalory.md.",
+  "description": "One real example of each command the maker's app sent to the project owner's 24 V heater, with the heater's reply where there was one, and the on button (02) as Le'Fuego sent it. From the phone's Bluetooth snoop logs. See docs/protocols/hcalory.md.",
   "checksum": "last byte = low byte of the sum of bytes 8 to n-2",
   "frames": [
     {
@@ -63,6 +63,15 @@
       "hex": "000200010001000e040000090000000000000000010e",
       "reply": null,
       "note": "no reply; the next pushed status frame shows state 44"
+    },
+    {
+      "label": "Button 02: on",
+      "captured": "2026-12-10T16:08:35",
+      "dataPoint": "04",
+      "content": "000000000000000002",
+      "hex": "000200010001000e040000090000000000000000020f",
+      "reply": null,
+      "note": "sent by Le'Fuego, not the maker's app; no reply; the next pushed status frame, 0.33 s later, shows state 80"
     },
     {
       "label": "Button 05: toggle auto start-stop",

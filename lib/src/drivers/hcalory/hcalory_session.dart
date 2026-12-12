@@ -61,10 +61,13 @@ enum HcaloryLinkLoss {
 ///
 /// - [StopHeater] is always sent (button `01`, capture), in any phase and
 ///   even before the first status frame. A stop is never held back.
-/// - [StartHeating] sends button `02`, which is known from sources only
-///   and **not confirmed on hardware**. It changes nothing while the heater
-///   is already starting or running, and is rejected while it is cooling
-///   down or running fan only.
+/// - [StartHeating] sends button `02` (capture, 2026-12-10 and 12-11: it
+///   started the heater from off once and from a fault three times). It
+///   changes nothing while the heater is already starting or running, and
+///   is rejected while it is cooling down or running fan only. In a fault
+///   it is always sent, at once: the heater ignores it for a while after
+///   the fault begins, see [heaterCapabilities], and the session does not
+///   wait that time out or send it again.
 /// - [StartVentilation] sends button `08`, which is known from sources
 ///   only and **not confirmed on hardware**. It changes nothing while
 ///   already in fan only, and is rejected while heating or cooling down.
@@ -150,10 +153,40 @@ final class HcalorySession implements HeaterSession {
   ///   hardware.
   /// - No fan level range: the heater reports its fan level in fan only,
   ///   but how to set it over Bluetooth is not known.
+  /// - A restart hold-off of 135 seconds, see below.
+  ///
+  /// **The restart hold-off.** After a fault begins the heater ignores the
+  /// on button for a while. What that rests on is five presses of button
+  /// `02` on one heater, in three faults, on 2026-12-11 (capture), each
+  /// timed from the first status frame with state `ff`:
+  ///
+  /// - sent 23.6 s, 30.4 s and 69.8 s after it, the button was ignored: no
+  ///   reply, and the state stayed `ff`;
+  /// - sent 135.0 s and 150.7 s after it, the button was taken: the state
+  ///   went from `ff` to `80` or `81` within 1.2 to 2.5 s.
+  ///
+  /// So the real wait ends somewhere between 70 and 135 s after the fault
+  /// begins, and 135 s is not the wait itself but the earliest a start is
+  /// known to have been accepted. It follows the time since the fault
+  /// began, not the body temperature: a press at 69.8 s was ignored and one
+  /// at 135.0 s taken with the body at 28 °C both times. Both fault codes
+  /// seen are covered, 8 by the first two refusals and the later
+  /// acceptance, 10 by the others.
+  ///
+  /// The status frames carry no marker for it: across the 20,807 fault
+  /// frames captured, nothing but the code, the readings and the checksum
+  /// changes, so a frame does not say whether a start would be taken. A
+  /// session that connects to a heater already in a fault cannot know when
+  /// the fault began, and so cannot know how much of the wait is left.
+  ///
+  /// The driver does not act on it. [send] writes a start as soon as it is
+  /// asked to, in a fault as anywhere else, and never holds one back or
+  /// sends one again. The value is for an app to show.
   static const HeaterCapabilities heaterCapabilities = HeaterCapabilities(
     levelRange: LevelRange(HcaloryCommands.minLevel, HcaloryCommands.maxLevel),
     targetTemperatureRange: TemperatureRange(0, 40),
     ventilation: true,
+    restartHoldOff: Duration(seconds: 135),
   );
 
   @override
