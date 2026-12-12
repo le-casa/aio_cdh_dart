@@ -52,8 +52,15 @@ void main() {
   group('Hcalory status vectors', () {
     final frames = framesIn('status_frames.json');
 
-    test('there are between 15 and 30 of them', () {
-      expect(frames.length, inInclusiveRange(15, 30));
+    test('there are between 15 and 40 of them', () {
+      expect(frames.length, inInclusiveRange(15, 40));
+    });
+
+    test('both fault codes seen on the heater have a vector', () {
+      final codes = {
+        for (final entry in frames) ?(entry['decoded'] as Map)['faultCode'],
+      };
+      expect(codes, {8, 10});
     });
 
     test('every frame is a well-formed 43-byte status frame', () {
@@ -142,6 +149,13 @@ void main() {
           reason: '$label (reply)',
         );
       }
+    });
+
+    test('the on button, which only Le\'Fuego sent, has an example', () {
+      final on = frames.singleWhere(
+        (entry) => entry['label'] == 'Button 02: on',
+      );
+      expect(bytesOf(on['hex'] as String)[20], 0x02);
     });
 
     test('every data point the app sent has an example', () {

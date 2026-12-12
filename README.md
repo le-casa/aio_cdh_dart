@@ -24,15 +24,23 @@ Le'Fuego has run it against that heater since 2026-12-09.
 `docs/protocols/hcalory.md` says what each part rests on; the short
 version:
 
-- Reading the heater's state, switching it off, changing mode, and setting
-  a level or a target are built from captured frames.
-- Switching it on and starting fan only use buttons that are known from
-  two open-source projects and have **not been confirmed on hardware**.
+- Reading the heater's state, switching it on and off, changing mode, and
+  setting a level or a target are built from captured frames. Switching
+  on was captured on 2026-12-10, from off, and on 2026-12-11, from a
+  fault.
+- Starting fan only uses a button that is known from two open-source
+  projects and has **not been confirmed on hardware**.
 - The fan level is reported but cannot be set: how to set it is not known.
-- One fault has been seen on a heater (2026-12-11, E08 on its controller)
-  and is read as it was captured. What each code means is taken from the
-  maker's manual for another model; E08, a flame-out, is the one code
-  seen and checked.
+- Four faults have been seen on a heater, all on 2026-12-11, with two
+  codes, and are read as they were captured. What each code means is
+  taken from the maker's manual for another model. Code 8 is checked: the
+  heater's controller showed E08, a flame-out. Code 10 came twice after a
+  start that never lit, which is what the manual gives for E10; the
+  controller's display was not checked for it.
+- After a fault begins the heater ignores a start for a while: between 70
+  and 135 seconds, as far as the captures show. The driver gives 135
+  seconds as `capabilities.restartHoldOff` for an app to show, and does
+  not hold a start back itself.
 
 Detection covers the first of its three stages, the advertisement, for
 that one family. The other families have notes in `docs/` and no code.

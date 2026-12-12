@@ -70,6 +70,7 @@ final class HeaterCapabilities {
     this.targetTemperatureRange,
     this.ventilation = false,
     this.fanLevelRange,
+    this.restartHoldOff,
   }) : assert(
          ventilation || fanLevelRange == null,
          'A fan level needs ventilation',
@@ -89,6 +90,21 @@ final class HeaterCapabilities {
   /// The fan levels the heater accepts while ventilating, or null when the
   /// fan speed cannot be set.
   final LevelRange? fanLevelRange;
+
+  /// How long after a fault begins the heater is known to ignore a start,
+  /// or null when that is not known for the heater's family.
+  ///
+  /// It is counted from the moment the fault begins, not from when a start
+  /// is sent. A driver says in its own notes what its value rests on and
+  /// how sure it is.
+  ///
+  /// This is information for an app, which can hold its start control
+  /// until the time has passed, or explain a start the heater did not take
+  /// up. Nothing in the library acts on it: [validate] does not look at it,
+  /// and a driver sends a start whenever it is asked to. An app can only
+  /// count the time for a fault it saw begin; when it connects to a heater
+  /// that is already in a fault, when the fault began is not known.
+  final Duration? restartHoldOff;
 
   /// The heating modes the heater has.
   Set<HeatingMode> get heatingModes => {
@@ -167,7 +183,8 @@ final class HeaterCapabilities {
           other.levelRange == levelRange &&
           other.targetTemperatureRange == targetTemperatureRange &&
           other.ventilation == ventilation &&
-          other.fanLevelRange == fanLevelRange;
+          other.fanLevelRange == fanLevelRange &&
+          other.restartHoldOff == restartHoldOff;
 
   @override
   int get hashCode => Object.hash(
@@ -175,13 +192,15 @@ final class HeaterCapabilities {
     targetTemperatureRange,
     ventilation,
     fanLevelRange,
+    restartHoldOff,
   );
 
   @override
   String toString() =>
       'HeaterCapabilities(levelRange: $levelRange, '
       'targetTemperatureRange: $targetTemperatureRange, '
-      'ventilation: $ventilation, fanLevelRange: $fanLevelRange)';
+      'ventilation: $ventilation, fanLevelRange: $fanLevelRange, '
+      'restartHoldOff: $restartHoldOff)';
 }
 
 CommandRejectedException _unsupported(HeaterCommand command, String message) =>

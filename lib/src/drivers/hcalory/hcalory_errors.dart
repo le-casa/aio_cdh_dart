@@ -13,7 +13,10 @@ import '../../model/heater_error.dart';
 /// hold across Hcalory's heaters and is checked on hardware for one code
 /// only: on 2026-12-11 the heater sent code 8 while its controller showed
 /// E08, the manual calls E-08 "Extinguished", and the heater's owner reads
-/// that fault as a flame-out. The other codes have not been seen.
+/// that fault as a flame-out. Code 10 was on the wire twice the same day,
+/// each time at the end of a start that never lit, which is what the
+/// manual gives for E-10; the controller's display was not checked for it.
+/// The other codes have not been seen.
 ///
 /// Codes 1 and 2 are both a supply voltage out of range, 1 on a 12 V
 /// heater and 2 on a 24 V one, above or below; the code does not say

@@ -355,8 +355,8 @@ void main() {
   });
 
   // Capture, 2026-12-11: the heater was in a fault that its controller
-  // showed as E08. Every frame of the 18,940 had state ff, byte 21 at 08
-  // and byte 22 at 00.
+  // showed as E08. Every frame of it had state ff, byte 21 at 08 and byte
+  // 22 at 00.
   group('the captured fault, E08 on the controller', () {
     test('is a fault with raw code 8, shown as E08', () {
       for (final label in [faultE08, faultE08NineHoursOn]) {
@@ -470,11 +470,89 @@ void main() {
     });
   });
 
-  // One fault has been captured, with one code. These cases go past it:
-  // each frame is the captured fault frame with the bytes in question
-  // changed and the checksum put right. That another fault puts its number
-  // where this one put 08 is taken from the one capture.
-  group('a fault other than the one captured, no capture', () {
+  // Capture, 2026-12-11, later the same day: two faults with byte 21 at 0a,
+  // each straight after a start that never lit. The maker's manual calls
+  // E-10 an ignition failure after two tries. The controller's display was
+  // not checked for these.
+  group('the captured fault with code 10', () {
+    test('is a fault with raw code 10, shown as E10, a failed start', () {
+      for (final label in [faultE10, faultE10BeforeClearing]) {
+        final status = statusOf(statusHex(label));
+        expect(status.stateByte, 0xFF, reason: label);
+        expect(status.modeByte, 0x0A, reason: label);
+        expect(status.setValue, 0, reason: label);
+        expect(status.faultCode, 10, reason: label);
+
+        final state = status.toHeaterState();
+        expect(state.phase, RunPhase.fault, reason: label);
+        expect(
+          state.error,
+          const HeaterError(
+            category: HeaterErrorCategory.ignitionFailure,
+            rawCode: 10,
+            displayCode: 'E10',
+          ),
+          reason: label,
+        );
+        expect(state.heatingMode, isNull, reason: label);
+        expect(state.targetTemperature, isNull, reason: label);
+      }
+    });
+
+    test('differs from the E08 fault frame in nothing but the code, the '
+        'readings and the checksum', () {
+      // No byte marks whether a start would be taken: see "A fault" in
+      // docs/protocols/hcalory.md.
+      final e08 = bytesOf(statusHex(faultE08AsItBegan));
+      final e10 = bytesOf(statusHex(faultE10));
+      final differing = [
+        for (var i = 0; i < e08.length; i++)
+          if (e08[i] != e10[i]) i,
+      ];
+      // 21 the code; 25 the supply (25.0 and 24.0 V); 27-28 the body (64
+      // and 30 °C); 42 the checksum.
+      expect(differing, [21, 25, 27, 28, 42]);
+    });
+  });
+
+  // Capture, 2026-12-11: how the second E08 fault began and how a fault
+  // cleared.
+  group('into and out of a captured fault', () {
+    test('the frame before E08 is a shut-down step with mode 0', () {
+      final status = statusOf(statusHex(stopBeforeFaultE08));
+      expect(status.stateByte, 0x45);
+      expect(status.modeByte, 0x00);
+      expect(status.setValue, 0);
+      final state = status.toHeaterState();
+      expect(state.phase, RunPhase.coolingDown);
+      expect(state.error, isNull);
+      expect(state.bodyTemperature, 66);
+    });
+
+    test('the frame after it is the fault, with the body still warm', () {
+      final state = statusOf(statusHex(faultE08AsItBegan)).toHeaterState();
+      expect(state.phase, RunPhase.fault);
+      expect(state.error, hcaloryError(8));
+      expect(state.bodyTemperature, 64);
+    });
+
+    test('the frame after the fault cleared is the first start-up step, in '
+        'temperature mode with the stored target', () {
+      final status = statusOf(statusHex(startAfterFault));
+      expect(status.stateByte, 0x80);
+      expect(status.mode, HcaloryMode.temperature);
+      final state = status.toHeaterState();
+      expect(state.phase, RunPhase.selfTest);
+      expect(state.error, isNull);
+      expect(state.targetTemperature, 25);
+    });
+  });
+
+  // Two codes have been captured, 8 and 10. These cases go past them: each
+  // frame is the captured fault frame with the bytes in question changed
+  // and the checksum put right. That another fault puts its number where
+  // these put 08 and 0a is taken from those captures.
+  group('a fault other than the ones captured, no capture', () {
     final fault = statusHex(faultE08);
 
     test('another number in byte 21 is that code', () {

@@ -106,9 +106,26 @@ const faultE08NineHoursOn =
     'Fault (FF), byte 21 is 08: the same fault nine hours later, last '
     'frame captured';
 
+const stopBeforeFaultE08 =
+    'Shut-down step 2 (45) with mode 0 and no stop sent: the one frame '
+    'between heating and the fault E08';
+const faultE08AsItBegan =
+    'Fault (FF), byte 21 is 08: first frame of a fault seen to begin, a '
+    'second after 45, body at 64 C';
+const faultE10 =
+    'Fault (FF), byte 21 is 0A (code 10): first frame, straight after '
+    'start-up step 4 (87) in a start that never lit';
+const faultE10BeforeClearing =
+    'Fault (FF), byte 21 is 0A: last frame before the fault cleared, '
+    'button 02 sent 0.8 s later';
+const startAfterFault =
+    'Start-up step 1 (80) straight after a fault: first frame after the '
+    'fault cleared, 1.2 s after button 02';
+
 const pinVector = 'PIN 0000';
 const clockVector = 'Clock: 18:40:15, Tuesday';
 const buttonOffVector = 'Button 01: off';
+const buttonOnVector = 'Button 02: on';
 const buttonTemperatureVector = 'Button 06: temperature mode';
 const buttonGearVector = 'Button 07: gear mode';
 const setTarget27CVector = 'Set target temperature 27 C';

@@ -18,9 +18,7 @@ const oneSecond = Duration(seconds: 1);
 final String pinFrame = commandHex(pinVector);
 final String pinAccepted = replyHex(pinVector);
 final String clockFrame = commandHex(clockVector);
-final String buttonOn = hexOf(
-  HcaloryCommands.button(HcaloryButton.on).encode(),
-);
+final String buttonOn = commandHex(buttonOnVector);
 final String buttonFanOnly = hexOf(
   HcaloryCommands.button(HcaloryButton.fanOnly).encode(),
 );
@@ -230,8 +228,8 @@ void main() {
   });
 
   group('capabilities', () {
-    test('are levels 1 to 10, targets 0 to 40 °C, fan only, and no fan '
-        'level', () {
+    test('are levels 1 to 10, targets 0 to 40 °C, fan only, no fan level, '
+        'and a restart hold-off', () {
       const capabilities = HcalorySession.heaterCapabilities;
       expect(capabilities.levelRange, const LevelRange(1, 10));
       expect(
@@ -241,6 +239,18 @@ void main() {
       expect(capabilities.ventilation, isTrue);
       expect(capabilities.fanLevelRange, isNull);
       expect(capabilities.hasFanLevel, isFalse);
+      expect(capabilities.restartHoldOff, const Duration(seconds: 135));
+    });
+
+    test('the restart hold-off is the earliest start a capture saw '
+        'accepted after a fault began', () {
+      // Capture, 2026-12-11: button 02 was ignored 23.6 s, 30.4 s and
+      // 69.8 s after the first fault frame, and taken 135.0 s and 150.7 s
+      // after it.
+      const holdOff = Duration(seconds: 135);
+      expect(HcalorySession.heaterCapabilities.restartHoldOff, holdOff);
+      expect(holdOff, greaterThan(const Duration(milliseconds: 69800)));
+      expect(holdOff, lessThanOrEqualTo(const Duration(seconds: 135)));
     });
   });
 
@@ -822,7 +832,7 @@ void main() {
       });
     });
 
-    group('StartHeating (button 02: source only, no capture)', () {
+    group('StartHeating (button 02, captured)', () {
       test('writes button 02 when the heater is off or in standby', () {
         for (final label in [offAfterManualStop, standbyAfterAutoStop]) {
           withSession((rig) {
@@ -943,13 +953,45 @@ void main() {
         });
       });
 
-      test('a start writes its button (source only: what either does to a '
-          'fault has not been seen)', () {
+      test('a start writes its button (fan only is source only: what it '
+          'does to a fault has not been seen)', () {
         withSession((rig) {
           rig.connect(faultE08);
           expect(rig.send(const StartHeating()), isNull);
           expect(rig.send(const StartVentilation()), isNull);
           expect(rig.sent, [buttonOn, buttonFanOnly]);
+        });
+      });
+
+      test('a start is written at once and once, however short a time the '
+          'fault has lasted', () {
+        // The heater ignores the on button for a while after a fault
+        // begins. That is for an app to show: the driver holds nothing
+        // back and sends nothing again.
+        withSession((rig) {
+          rig.connect(heating25C);
+          rig.heaterSends(statusHex(stopBeforeFaultE08));
+          rig.heaterSends(statusHex(faultE08AsItBegan));
+          expect(rig.session.state.phase, RunPhase.fault);
+          expect(rig.send(const StartHeating()), isNull);
+          expect(rig.sent, [buttonOn]);
+          rig.async.elapse(HcalorySession.heaterCapabilities.restartHoldOff!);
+          expect(rig.sent.where((frame) => frame == buttonOn), hasLength(1));
+        });
+      });
+
+      test('the frames either side of a fault clearing go from a fault '
+          'with code 10 to starting', () {
+        // Capture, 2026-12-11 17:19: button 02 went out between the two.
+        withSession((rig) {
+          rig.connect(faultE10BeforeClearing);
+          expect(rig.session.state.phase, RunPhase.fault);
+          expect(rig.session.state.error?.displayCode, 'E10');
+          rig.heaterSends(statusHex(startAfterFault));
+          expect(rig.session.state.phase, RunPhase.selfTest);
+          expect(rig.session.state.error, isNull);
+          expect(rig.session.state.heatingMode, HeatingMode.temperature);
+          expect(rig.session.state.targetTemperature, 25);
         });
       });
     });

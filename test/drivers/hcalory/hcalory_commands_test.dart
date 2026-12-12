@@ -106,11 +106,10 @@ void main() {
         );
         checked++;
       }
-      expect(checked, 10);
+      expect(checked, 11);
     });
 
-    test('the two buttons with no capture are the only ones without a '
-        'vector', () {
+    test('fan only is the one button with no capture and no vector', () {
       final captured = {
         for (final entry in commandVectors)
           if (entry['dataPoint'] == '04')
@@ -120,19 +119,24 @@ void main() {
         for (final button in HcaloryButton.values)
           if (!captured.contains(button.code)) button,
       ];
-      expect(uncaptured, [HcaloryButton.on, HcaloryButton.fanOnly]);
+      expect(uncaptured, [HcaloryButton.fanOnly]);
     });
 
-    test('on and fan only use the captured frame with their code (source '
-        'only, no capture)', () {
+    test('on is the frame captured starting the heater', () {
+      // Capture, 2026-12-10 16:08:35: sent with the heater off, and the
+      // state byte went to 80 0.33 s later.
+      expect(
+        encoded(HcaloryCommands.button(HcaloryButton.on)),
+        commandHex(buttonOnVector),
+      );
+    });
+
+    test('fan only uses the captured frame with its code (source only, no '
+        'capture)', () {
       // The captured off frame with its last content byte and checksum
       // changed.
       final off = commandHex(buttonOffVector);
       expect(off, '000200010001000e040000090000000000000000010e');
-      expect(
-        encoded(HcaloryCommands.button(HcaloryButton.on)),
-        '000200010001000e040000090000000000000000020f',
-      );
       expect(
         encoded(HcaloryCommands.button(HcaloryButton.fanOnly)),
         '000200010001000e0400000900000000000000000815',
@@ -252,11 +256,8 @@ void main() {
       );
     });
 
-    test('StartHeating is button 02 (source only, no capture)', () {
-      expect(
-        frameFor(const StartHeating()),
-        encoded(HcaloryCommands.button(HcaloryButton.on)),
-      );
+    test('StartHeating is the captured button 02', () {
+      expect(frameFor(const StartHeating()), commandHex(buttonOnVector));
     });
 
     test('StartVentilation is button 08 (source only, no capture)', () {
