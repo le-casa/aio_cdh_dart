@@ -15,6 +15,7 @@ Every fact below says how it was checked and when.
 | **fault snoop** | The phone's Bluetooth snoop log while Le'Fuego, which uses the driver in this library, was connected: 2026-12-10 16:08 to 17:14 with the heater running, then 2026-12-11 07:38 to 16:36 with the heater in a fault that its controller showed as E08. 21,668 status frames from 12-10 16:16 on, 18,940 of them in the fault. Every status frame passes the checksum rule below. |
 | **[1]** | [Spettacolo83/homeassistant-diesel-heater](https://github.com/Spettacolo83/homeassistant-diesel-heater) (MIT), commit `abd04f7e`, `diesel_heater_ble/src/diesel_heater_ble/protocol.py` and `const.py`. |
 | **[2]** | [JC-Conner/hcalory-ble](https://github.com/JC-Conner/hcalory-ble) (MIT), commit `7e045400`, `README.md` and `custom_components/hcalory_ble/hcalory_client/heater.py`. Same protocol; it calls the model HBH1S / HBH-3. |
+| **manual** | Hcalory's product manual for the M98 heater, 2022, section 7, "Description of LCD E code display". Another model than this heater; used for what the fault codes mean. The link is in `README.md` in this folder. |
 
 The raw logs are not in this repository. The example frames quoted here
 are real, and are kept with their decoded values in
@@ -311,12 +312,18 @@ known. This was also the first time button `02` was seen in a capture;
 the command tables further down have not been brought up to date with
 it.
 
-What E08 means is not established. The table in `README.md` calls code 8
-high voltage, a name [1] keeps from older code and says the maker's app
-does not establish. [2] names byte 21 at `08` "ignition failed". The
-capture supports neither: the supply read 26.0 V in the last frame before
-the fault and 25.0 V in every frame of it, inside the 24.0 to 26.0 V seen
-on other days, and there is no frame from the time the fault began.
+What E08 means: a flame-out. The manual calls E-08 "Extinguished" and
+lists running out of fuel, a pump fault, air in the fuel line and a
+blocked intake or exhaust as causes, and the heater's owner reads this
+fault the same way (hardware, 2026-12-11). That fits what was captured:
+the heater was last seen burning and was cold when next seen. [2] names
+byte 21 at `08` "ignition failed", which is close. [1] calls code 8 high
+voltage, a name it keeps from older code and says the maker's app does
+not establish; the capture does not support it: the supply read 26.0 V
+in the last frame before the fault and 25.0 V in every frame of it,
+inside the 24.0 to 26.0 V seen on other days. There is no frame from the
+time the fault began, so which of the manual's causes it was is not
+known.
 
 **No byte reports the burn level in temperature mode.** While heating in
 temperature mode the only bytes that changed all night were 22 to 25, 27
@@ -648,7 +655,7 @@ seen from this heater.
 | Byte 21 at `08` means ignition failed. Seen only as the code of the fault of 2026-12-11, whose cause is not known; never seen under a state byte other than `ff`. | [2] |
 | Data point `14` reads run time and fuel used for the session. | [1] |
 | An older module type uses service `0xFFF0`, with `0xFFF2` to write and `0xFFF1` to notify. | [1], [2] |
-| Fault codes 1 to 11 and what each means: see `README.md` in this folder. [1] says the maker's app establishes the codes E01 to E11 but not what each means. Code 8 has been seen, as E08 on the controller (2026-12-11); its meaning and the other ten codes have not. | [1] |
+| Fault code 11 is a carbon monoxide alarm. Codes 1 to 10 are from the manual, see `README.md` in this folder; [1] has other names for them, which it says the maker's app does not establish. Code 8 has been seen, as E08 on the controller (2026-12-11); the other ten have not. | [1] |
 | The weekday in the clock message is 1 for Monday up to 7 for Sunday. Tuesday and Wednesday are confirmed by capture. | [1] |
 | A PIN other than `0000` is sent as one byte per digit, and the last byte of the reply is 1 when it is accepted. | [1] |
 | There are nine module variants, told apart by the first two bytes of the manufacturer data. | [1] |
@@ -692,8 +699,8 @@ seen from this heater.
   fault; what clears one (the off button, the on button, the controller,
   or cutting the power); whether every fault uses state `ff`; whether
   other faults put their number in byte 21 as this one did; whether byte
-  22 is ever anything but `00` in a fault; what E08 means; and what the
-  maker's app shows as `errorCode`.
+  22 is ever anything but `00` in a fault; and what the maker's app
+  shows as `errorCode`.
 - **Wrong PIN.** Behaviour with a refused PIN has not been tested: whether
   the heater answers it, with what, and how soon it drops the link.
 - **Weekdays.** The clock message has been seen on a Tuesday and a
@@ -741,7 +748,8 @@ and byte 22 was `00`, and it reports the fan, glow plug and pump as not
 running. Temperatures, voltage and altitude are read as usual. Until
 2026-12-11 it took the code from byte 22, following [1], and so gave 0
 for this fault. The kind of fault it attaches to each code is from the
-table in `README.md` and is a guess; an app should show the code.
+table in `README.md`: the maker's manual for another model, checked on
+this heater for code 8 only. An app should always show the code.
 
 **Commands.**
 

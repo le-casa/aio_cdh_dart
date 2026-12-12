@@ -483,7 +483,7 @@ void main() {
       expect(
         state.error,
         const HeaterError(
-          category: HeaterErrorCategory.overheat,
+          category: HeaterErrorCategory.glowPlug,
           rawCode: 3,
           displayCode: 'E03',
         ),
@@ -651,16 +651,16 @@ void main() {
   group('the Hcalory error table', () {
     test('maps each of its eleven codes', () {
       const expected = {
-        1: HeaterErrorCategory.ignitionFailure,
-        2: HeaterErrorCategory.flameOut,
-        3: HeaterErrorCategory.overheat,
-        4: HeaterErrorCategory.fan,
-        5: HeaterErrorCategory.fuelPump,
-        6: HeaterErrorCategory.sensor,
-        7: HeaterErrorCategory.voltageLow,
-        8: HeaterErrorCategory.voltageHigh,
-        9: HeaterErrorCategory.communication,
-        10: HeaterErrorCategory.carbonMonoxide,
+        1: HeaterErrorCategory.voltage,
+        2: HeaterErrorCategory.voltage,
+        3: HeaterErrorCategory.glowPlug,
+        4: HeaterErrorCategory.fuelPump,
+        5: HeaterErrorCategory.overheat,
+        6: HeaterErrorCategory.fan,
+        7: HeaterErrorCategory.communication,
+        8: HeaterErrorCategory.flameOut,
+        9: HeaterErrorCategory.sensor,
+        10: HeaterErrorCategory.ignitionFailure,
         11: HeaterErrorCategory.carbonMonoxide,
       };
       expected.forEach((code, category) {
@@ -672,9 +672,14 @@ void main() {
       });
     });
 
-    test('is not the Vevor-style table: 8 is high voltage here', () {
-      expect(hcaloryError(8).category, HeaterErrorCategory.voltageHigh);
-      expect(hcaloryError(1).category, HeaterErrorCategory.ignitionFailure);
+    test('follows the manual: 8 is a flame-out', () {
+      expect(hcaloryError(8).category, HeaterErrorCategory.flameOut);
+      expect(hcaloryError(8).displayCode, 'E08');
+    });
+
+    test('gives 1 and 2 a voltage fault without a direction', () {
+      expect(hcaloryError(1).category, HeaterErrorCategory.voltage);
+      expect(hcaloryError(2).category, HeaterErrorCategory.voltage);
     });
 
     test('gives a code outside the table the unknown category', () {

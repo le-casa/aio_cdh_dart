@@ -17,30 +17,35 @@ The survey behind these notes is `../research/ble-protocols-and-flutter-plan.md`
 Do not share one error table across families. Two tables are in play so
 far, and they disagree on almost every number.
 
-**Hcalory** (source: the same eleven codes are in
-[Spettacolo83/homeassistant-diesel-heater](https://github.com/Spettacolo83/homeassistant-diesel-heater),
-`const.py`, commit `abd04f7e`). That file itself says the maker's app
-establishes only the codes E01 to E11 and not these meanings, which it
-keeps as older names. One fault has been captured here (2026-12-11): the
-heater sent code 8 and its controller showed E08, which checks that
-number and nothing about what it means; see "A fault" in `hcalory.md`.
-No other code has been seen. The Hcalory driver maps each code to a kind
-of fault by this table, so treat the kind as a guess and the code as the
-thing to show:
+**Hcalory** (source: codes 1 to 10 are the maker's own table, from
+Hcalory's product manual for the M98 heater, 2022, section 7,
+"Description of LCD E code display":
+<https://cdn.shopify.com/s/files/1/0565/0507/3707/files/Hcalory-M98-Product-Manual.pdf>).
+That manual is for another model than the heater the captures come from,
+so the table is taken to hold across Hcalory's heaters. One code is
+checked on hardware (2026-12-11): the heater sent code 8, its controller
+showed E08, and its owner reads that fault as a flame-out, as the manual
+does; see "A fault" in `hcalory.md`. No other code has been seen.
 
-| Code | Meaning |
-| --- | --- |
-| E01 | Ignition failure |
-| E02 | Flame out |
-| E03 | Overheating |
-| E04 | Fan fault |
-| E05 | Fuel pump fault |
-| E06 | Sensor fault |
-| E07 | Low voltage |
-| E08 | High voltage |
-| E09 | Communication fault |
-| E10 | Carbon monoxide high |
-| E11 | Carbon monoxide critical |
+| Code | The manual's wording | The driver's kind of fault |
+| --- | --- | --- |
+| E01 | 12 V model: voltage higher than 18 V or lower than 10 V | Supply voltage out of range |
+| E02 | 24 V model: voltage higher than 32 V or lower than 20 V | Supply voltage out of range |
+| E03 | Glow plug short circuit or open circuit | Glow plug |
+| E04 | Oil pump short circuit or open circuit | Fuel pump |
+| E05 | The temperature of the shell is high, exceeding 260 °C | Overheating |
+| E06 | Fan short circuit, open circuit, or fan magnet too far from the Hall sensor | Fan |
+| E07 | The controller has detected a wiring harness connection failure | Communication |
+| E08 | Extinguished: out of fuel, pump fault, air in the fuel line, or blocked intake or exhaust | Flame out |
+| E09 | Case sensor short circuit or open circuit | Sensor |
+| E10 | Ignition failure: failed to start after two tries | Failed start |
+| E11 | Not in the manual | Carbon monoxide alarm |
+
+E11 is source only: it is a carbon monoxide alarm in
+[Spettacolo83/homeassistant-diesel-heater](https://github.com/Spettacolo83/homeassistant-diesel-heater),
+`const.py`, commit `abd04f7e`. That file's names for codes 1 to 10 differ
+from the manual's (it has 8 as high voltage) and are not used here; it
+says itself that they are older names the maker's app does not establish.
 
 **AA66 frames and the Vevor-style display** (source: the survey; it
 confirms only 1 = voltage, 8 = lack of fuel and 10 = startup failure, and

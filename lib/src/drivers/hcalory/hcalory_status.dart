@@ -313,8 +313,8 @@ final class HcaloryStatus {
   ///
   /// [faultCode] looked up in the Hcalory table, see [hcaloryError].
   /// Hardware and capture, 2026-12-11: code 8 was on the wire while the
-  /// heater's controller showed E08. What kind of fault each code is still
-  /// rests on a source only.
+  /// heater's controller showed E08. What kind of fault each code is comes
+  /// from the maker's manual for another model, see [hcaloryError].
   HeaterError? get error => switch (faultCode) {
     final code? => hcaloryError(code),
     null => null,

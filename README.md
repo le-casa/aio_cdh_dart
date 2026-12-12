@@ -30,8 +30,9 @@ version:
   two open-source projects and have **not been confirmed on hardware**.
 - The fan level is reported but cannot be set: how to set it is not known.
 - One fault has been seen on a heater (2026-12-11, E08 on its controller)
-  and is read as it was captured. No other fault code has been seen, and
-  what any code means has not been checked.
+  and is read as it was captured. What each code means is taken from the
+  maker's manual for another model; E08, a flame-out, is the one code
+  seen and checked.
 
 Detection covers the first of its three stages, the advertisement, for
 that one family. The other families have notes in `docs/` and no code.

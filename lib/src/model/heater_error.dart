@@ -13,6 +13,9 @@ enum HeaterErrorCategory {
   /// Supply voltage too high.
   voltageHigh,
 
+  /// Supply voltage out of range, where the code does not say which way.
+  voltage,
+
   /// Glow plug or its wiring.
   glowPlug,
 
