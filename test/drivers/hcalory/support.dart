@@ -97,6 +97,14 @@ const shutDownAuto =
     'auto start-stop on';
 const fanOnlyLevel5F = 'Fan only (C1), mode 3, fan level 5, Fahrenheit';
 const fanOnlyLevel10 = 'Fan only (C1), mode 3, fan level 10';
+const gearLevel1BeforeFault =
+    'Heating, gear mode, level 1: the last frame captured before the fault';
+const faultE08 =
+    'Fault (FF), byte 21 is 08, while the controller showed E08: first '
+    'frame captured, body at 10 C';
+const faultE08NineHoursOn =
+    'Fault (FF), byte 21 is 08: the same fault nine hours later, last '
+    'frame captured';
 
 const pinVector = 'PIN 0000';
 const clockVector = 'Clock: 18:40:15, Tuesday';

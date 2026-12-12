@@ -19,11 +19,14 @@ far, and they disagree on almost every number.
 
 **Hcalory** (source: the same eleven codes are in
 [Spettacolo83/homeassistant-diesel-heater](https://github.com/Spettacolo83/homeassistant-diesel-heater),
-`const.py`, commit `abd04f7e`; no fault has been captured here, so none
-is checked). That file itself says the maker's app establishes only the
-codes E01 to E11 and not these meanings, which it keeps as older names.
-The Hcalory driver maps each code to a kind of fault by this table, so
-treat the kind as a guess and the code as the thing to show:
+`const.py`, commit `abd04f7e`). That file itself says the maker's app
+establishes only the codes E01 to E11 and not these meanings, which it
+keeps as older names. One fault has been captured here (2026-12-11): the
+heater sent code 8 and its controller showed E08, which checks that
+number and nothing about what it means; see "A fault" in `hcalory.md`.
+No other code has been seen. The Hcalory driver maps each code to a kind
+of fault by this table, so treat the kind as a guess and the code as the
+thing to show:
 
 | Code | Meaning |
 | --- | --- |

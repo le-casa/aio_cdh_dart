@@ -6,25 +6,30 @@ examples the protocol notes in `docs/protocols/` quote.
 
 ## What is here
 
-`hcalory/status_frames.json`: 24 status frames from the project owner's
+`hcalory/status_frames.json`: 27 status frames from the project owner's
 24 V Hcalory heater, covering every state seen: off, standby after an auto
 stop, each start-up step, heating in temperature and in gear mode, each
-shut-down step, fan only, Fahrenheit, feet, plateau mode on and off, and an
-altitude offset of each sign. Each has a label, when it was captured, which
-capture it is from, the hex, and the values a parser should produce.
+shut-down step, fan only, Fahrenheit, feet, plateau mode on and off, an
+altitude offset of each sign, and a fault. Each has a label, when it was
+captured, which capture it is from, the hex, and the values a parser
+should produce. The two fault frames also give `faultCode`.
 
 `hcalory/command_frames.json`: one example of each command the maker's
 app sent to that heater, with the heater's reply where there was one.
 
 ## Where they came from
 
-All from one heater, 2026-12-08 and 2026-12-09:
+All from one heater, 2026-12-08 to 2026-12-11:
 
 - `snoop`: the phone's Bluetooth snoop log while the maker's app was
-  connected to the heater;
+  connected to the heater, 2026-12-08 and 12-09;
 - `app-log`: the maker's app's own log of the frames it received;
 - `direct`: a computer connected to the heater, sending only the PIN and a
-  clock message.
+  clock message;
+- `snoop-driver`: the phone's Bluetooth snoop log while Le'Fuego, which
+  uses this library's driver, was connected, 2026-12-10 and 12-11. The
+  fault frames are from it: the heater's controller showed E08 at the
+  time.
 
 The raw logs are not in this repository. Frames are copied byte for byte;
 nothing here is made up or edited. None of them carries a device address,

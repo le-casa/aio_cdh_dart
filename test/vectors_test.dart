@@ -52,8 +52,8 @@ void main() {
   group('Hcalory status vectors', () {
     final frames = framesIn('status_frames.json');
 
-    test('there are between 15 and 25 of them', () {
-      expect(frames.length, inInclusiveRange(15, 25));
+    test('there are between 15 and 30 of them', () {
+      expect(frames.length, inInclusiveRange(15, 30));
     });
 
     test('every frame is a well-formed 43-byte status frame', () {
@@ -81,6 +81,23 @@ void main() {
       }
     });
 
+    test('a fault code is recorded for the fault frames and no others, and '
+        'is byte 21', () {
+      for (final entry in frames) {
+        final label = entry['label'] as String;
+        final frame = bytesOf(entry['hex'] as String);
+        final decoded = entry['decoded'] as Map<String, dynamic>;
+        if (frame[20] == 0xFF) {
+          expect(decoded['faultCode'], frame[21], reason: label);
+          expect(decoded['run'], 'fault', reason: label);
+          expect(decoded['mode'], 'fault', reason: label);
+        } else {
+          expect(decoded.containsKey('faultCode'), isFalse, reason: label);
+          expect(frame[20] & 0xF0, isNot(0xF0), reason: label);
+        }
+      }
+    });
+
     test('every state seen on the heater has a vector', () {
       final states = {
         for (final entry in frames) (entry['decoded'] as Map)['state'],
@@ -93,6 +110,7 @@ void main() {
           '85', // heating
           '44', '45', '43', '41', // shut-down
           'C1', // fan only
+          'FF', // fault
         ]),
       );
     });

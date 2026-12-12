@@ -8,10 +8,16 @@ import '../../model/heater_error.dart';
 ///
 /// Source only: the table in `docs/protocols/README.md`, whose eleven codes
 /// are in Spettacolo83/homeassistant-diesel-heater, `const.py`, commit
-/// `abd04f7e`. No fault has been captured on a heater, so neither the codes
-/// nor their meanings are checked. That file itself says the meanings are
-/// not established by the maker's app, only the codes E01 to E11, so an app
-/// should show [HeaterError.displayCode] and treat the category as a guess.
+/// `abd04f7e`. That file itself says the meanings are not established by
+/// the maker's app, only the codes E01 to E11, so an app should show
+/// [HeaterError.displayCode] and treat the category as a guess.
+///
+/// One fault has been captured (2026-12-11): the heater sent code 8 while
+/// its controller showed E08. That checks the number and the way it is
+/// written for that one code. It does not check what any code means: what
+/// had gone wrong was not established, and the capture starts hours after
+/// the fault. The other ten codes have not been seen.
+///
 /// Other protocol families number their faults differently; this table is
 /// for Hcalory alone.
 const Map<int, HeaterErrorCategory> _categories = {
@@ -31,7 +37,8 @@ const Map<int, HeaterErrorCategory> _categories = {
 /// The [HeaterError] for an Hcalory fault [code].
 ///
 /// The display code is `E` and the number in two digits, as the Hcalory
-/// table writes it. A code outside the table gets
+/// table writes it and as the heater's controller showed code 8 (hardware,
+/// 2026-12-11). A code outside the table gets
 /// [HeaterErrorCategory.unknown]. No maker's wording is known, so
 /// [HeaterError.vendorLabel] is left out.
 HeaterError hcaloryError(int code) => HeaterError(
